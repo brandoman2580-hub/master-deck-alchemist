@@ -2,6 +2,9 @@
 
 Create an inventory of existing Stitch / Figma design artifacts for the V2‑B0 external UI comps gate. Fill the table honestly from repository evidence and link any design directories or URLs. Confirm against the `design/` tree and `docs/mda-ui-retool-inventory.md`.
 
+- Desktop-primary: treat desktop (viewport ≥1280px) as the primary breakpoint for V2‑B0 visual work unless an artifact explicitly targets a different breakpoint.
+- Token mapping: visual comps MUST be mapped to the project's design tokens (`--mda-*`). Mapping is pending a canonical SSoT Figma file and comps approval; do not proceed with visual implementation until the SSoT/tokens are confirmed.
+
 ## V2‑B0 Comps Inventory
 
 | Surface | Existing artifact path / URL | Status | Notes |
