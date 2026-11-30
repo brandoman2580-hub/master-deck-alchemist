@@ -10,110 +10,56 @@
   font-display: swap;
 }
 
-@font-face {
-  font-family: 'Space Armor';
-  src: url('./fonts/SpaceArmor-vmlv4.otf') format('opentype');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
 @layer base {
   :root {
-    /* shadcn HSL bridges — mapped to MDA light shell */
-    --background: 200 10% 91%;
-    --foreground: 204 22% 28%;
-    --card: 200 12% 94%;
-    --card-foreground: 204 22% 28%;
+    --background: 0 0% 100%;
+    --foreground: 222.2 84% 4.9%;
+    --card: 0 0% 100%;
+    --card-foreground: 222.2 84% 4.9%;
     --popover: 0 0% 100%;
-    --popover-foreground: 204 22% 28%;
-    --primary: 191 100% 61%;
-    --primary-foreground: 204 28% 22%;
-    --secondary: 200 12% 88%;
-    --secondary-foreground: 204 22% 28%;
-    --muted: 200 10% 88%;
-    --muted-foreground: 204 18% 36%;
-    --accent: 191 100% 61%;
-    --accent-foreground: 204 28% 22%;
-    --destructive: 350 70% 55%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 204 14% 78%;
-    --input: 204 14% 78%;
-    --ring: 191 100% 61%;
-    --radius: 0.375rem;
-
-    --font-heading: 'Orbitron', var(--font-orbitron), system-ui, sans-serif;
-    --font-mda: 'Orbitron', var(--font-orbitron), system-ui, sans-serif;
-
-    /*
-     * Light silver / steel / ice. 60% paper, 30% steel, 10% ice.
-     * Ice on silver is #0C6E8A. Ice on navy is #7EB6C9 (cyan-soft).
-     * Primary button label is inverse-text silver via --mda-cta-ink.
-     */
-    --mda-bg: #e6eef3;
-    --mda-bg-deep: #d5e0e8;
-    --mda-surface: #f2f7fa;
-    --mda-surface-raised: #f7fbfd;
-    --mda-panel: #dce6ee;
-    --mda-ink: #243e50;
-    --mda-ink-strong: #1e3a4c;
-    --mda-ink-soft: #3e5870;
-    --mda-ink-muted: #3e5870;
-    --mda-chrome: #1b3048;
-    --mda-chrome-muted: #2a4660;
-    --mda-chrome-deep: #122433;
-    --mda-cta-ink: #f7fbfd;
-    --mda-cyan: #0c6e8a;
-    --mda-cyan-soft: #7eb6c9;
-    --mda-cyan-muted: rgba(12, 110, 138, 0.12);
-    --mda-sky: #0c6e8a;
-    --mda-sky-strong: #095a72;
-    --mda-purple: #3e5870;
-    --mda-danger: #9f1239;
-    --mda-danger-text: #9f1239;
-    --mda-success: #0f6b45;
-    --mda-success-text: #0f6b45;
-    --mda-hazard: #8a4b08;
-    --mda-hazard-text: #8a4b08;
-    --mda-hazard-stripe-a: #8a4b08;
-    --mda-hazard-stripe-b: #f3e6d4;
-    --mda-grid-mark: rgba(30, 58, 76, 0.12);
-    --mda-bezel: #6a8ba0;
-    --mda-focus: #0c6e8a;
-    --mda-tier-1: #7eb6c9;
-    --mda-tier-2: #0f6b45;
-    --mda-tier-3: #8a4b08;
-    --mda-inverse: #1b3048;
-    --mda-inverse-deep: #122433;
-    --mda-inverse-text: #f7fbfd;
-    --mda-watermark: rgba(62, 88, 112, 0.06);
-    --mda-header-bar: #1b3048;
-    /* Motion durations (CSS transitions; honor prefers-reduced-motion in components). */
-    --mda-duration-fast: 150ms;
-    --mda-duration-base: 200ms;
-    --mda-duration-enter: 280ms;
+    --popover-foreground: 222.2 84% 4.9%;
+    --primary: 221.2 83.2% 53.3%;
+    --primary-foreground: 210 40% 98%;
+    --secondary: 210 40% 96.1%;
+    --secondary-foreground: 222.2 47.4% 11.2%;
+    --muted: 210 40% 96.1%;
+    --muted-foreground: 215.4 16.3% 46.9%;
+    --accent: 210 40% 96.1%;
+    --accent-foreground: 222.2 47.4% 11.2%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 214.3 31.8% 91.4%;
+    --input: 214.3 31.8% 91.4%;
+    --ring: 221.2 83.2% 53.3%;
+    --radius: 0.5rem;
+    --font-heading: 'Orbitron', system-ui, sans-serif;
+    /* Cyberpunk theme variables */
+    --cyb-900: #06121a;
+    --cyb-800: #0b2633;
+    --accent-cyan: #14EFFF;
+    --muted-50: #B7C6D6;
   }
 
   .dark {
-    --background: 204 22% 18%;
-    --foreground: 200 20% 92%;
-    --card: 204 18% 22%;
-    --card-foreground: 200 20% 92%;
-    --popover: 204 18% 22%;
-    --popover-foreground: 200 20% 92%;
-    --primary: 191 100% 61%;
-    --primary-foreground: 204 22% 18%;
-    --secondary: 204 14% 28%;
-    --secondary-foreground: 200 20% 92%;
-    --muted: 204 14% 28%;
-    --muted-foreground: 200 12% 70%;
-    --accent: 204 14% 28%;
-    --accent-foreground: 200 20% 92%;
-    --destructive: 350 55% 40%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 204 14% 32%;
-    --input: 204 14% 32%;
-    --ring: 191 100% 61%;
+    --background: 222.2 84% 4.9%;
+    --foreground: 210 40% 98%;
+    --card: 222.2 84% 4.9%;
+    --card-foreground: 210 40% 98%;
+    --popover: 222.2 84% 4.9%;
+    --popover-foreground: 210 40% 98%;
+    --primary: 217.2 91.2% 59.8%;
+    --primary-foreground: 222.2 47.4% 11.2%;
+    --secondary: 217.2 32.6% 17.5%;
+    --secondary-foreground: 210 40% 98%;
+    --muted: 217.2 32.6% 17.5%;
+    --muted-foreground: 215 20.2% 65.1%;
+    --accent: 217.2 32.6% 17.5%;
+    --accent-foreground: 210 40% 98%;
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 217.2 32.6% 17.5%;
+    --input: 217.2 32.6% 17.5%;
+    --ring: 224.3 76.3% 48%;
   }
 }
 
@@ -123,9 +69,9 @@
   }
   body {
     @apply bg-background text-foreground overflow-x-hidden;
-    font-family: 'Orbitron', var(--font-orbitron), system-ui, sans-serif;
-    background-color: var(--mda-bg);
-    color: var(--mda-ink);
+    font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    background: linear-gradient(180deg,var(--cyb-900) 0%, #071826 60%);
+    color: #E8F1F8;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     line-height: 1.4;
@@ -139,190 +85,76 @@
   }
 }
 
-/* Soft light panel */
-.mda-panel {
-  background: var(--mda-surface);
-  border: 1px solid rgba(77, 102, 118, 0.12);
-  box-shadow: 0 8px 24px rgba(58, 79, 92, 0.08);
+/* Glass panels — lighter opacity */
+.glass-panel {
+  background: rgba(255,255,255,0.02); /* very light, more transparent */
+  backdrop-filter: blur(6px) saturate(120%);
+  -webkit-backdrop-filter: blur(6px) saturate(120%);
+  border: 0 solid #e5e7eb;
+  box-shadow: 0 6px 24px rgba(2,6,23,0.45);
 }
 
-.mda-panel-strong {
-  background: var(--mda-surface-raised);
-  border: 1px solid rgba(77, 102, 118, 0.16);
-  box-shadow: 0 10px 28px rgba(58, 79, 92, 0.1);
+/* Slightly more visible glass for dashboard cards */
+.glass-panel-strong {
+  background: rgba(255,255,255,0.035);
+  border: 1px solid rgba(20,239,255,0.28); /* cyan border */
+  box-shadow: 0 8px 30px rgba(2,6,23,0.5), inset 0 1px 0 rgba(255,255,255,0.02);
 }
 
+/* Thin neon border utility */
+.border-thin-neon {
+  border-style: solid;
+  border-width: 1px;
+  border-color: rgba(20,239,255,0.18);
+}
+
+/* Neon text accent */
 .text-accent {
-  color: var(--mda-cyan);
+  color: var(--accent-cyan);
+  text-shadow: 0 2px 18px rgba(20,239,255,0.10);
 }
 
+/* Buttons: transparent / light opacity backgrounds and thin borders */
+.btn-cyber {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.95rem;
+  font-weight: 600;
+  border: 1px solid rgba(20,239,255,0.28); /* cyan border */
+  background: rgba(20,239,255,0.035); /* low opacity cyan tint for primary */
+  color: #e8f1f8;
+  transition: all 180ms cubic-bezier(.2,.9,.35,1);
+}
+
+.btn-cyber:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 30px rgba(20,239,255,0.06);
+  border-color: rgba(20,239,255,0.12);
+}
+
+/* Ghost button */
+.btn-ghost {
+  background: rgba(255,255,255,0.01);
+  border: 1px solid rgba(255,255,255,0.03);
+  color: rgba(255,255,255,0.9);
+}
+
+/* Focus outline - removed blue borders */
 :focus {
   outline: none;
 }
 
-:focus-visible {
-  outline: 2px solid var(--mda-focus);
-  outline-offset: 2px;
-}
-
-/*
- * L-brackets scale to the frame that contains them.
- * Both arms use the shorter side so a wide, short panel stays square.
- * 12cqmin is 12% of that shorter side, with an 8px floor.
- */
-.mda-l-frame {
-  position: absolute;
-  inset: 0;
+/* subtle noise layer helper (optional) */
+.canvas-noise {
+  background-image: url('/ui/noise-2x.png'); /* optional small grain file in public/ui */
+  opacity: 0.025;
   pointer-events: none;
-  container-type: size;
-  --mda-l-arm: min(48px, max(8px, 12cqmin));
-  --mda-l-stroke: min(4px, max(2px, 1.25cqmin));
-}
-
-.mda-l-arm {
-  position: absolute;
-  pointer-events: none;
-  width: var(--mda-l-arm);
-  height: var(--mda-l-arm);
-  border-style: solid;
-  border-width: 0;
-}
-
-.mda-l-arm-tl {
-  top: 0;
-  left: 0;
-  border-top-width: min(4px, max(2px, 1.25cqmin));
-  border-left-width: min(4px, max(2px, 1.25cqmin));
-}
-
-.mda-l-arm-tr {
-  top: 0;
-  right: 0;
-  border-top-width: min(4px, max(2px, 1.25cqmin));
-  border-right-width: min(4px, max(2px, 1.25cqmin));
-}
-
-.mda-l-arm-bl {
-  bottom: 0;
-  left: 0;
-  border-bottom-width: min(4px, max(2px, 1.25cqmin));
-  border-left-width: min(4px, max(2px, 1.25cqmin));
-}
-
-.mda-l-arm-br {
-  bottom: 0;
-  right: 0;
-  border-bottom-width: min(4px, max(2px, 1.25cqmin));
-  border-right-width: min(4px, max(2px, 1.25cqmin));
-}
-
-/* Content inset that clears a scaled L-bracket on the same size container. */
-.mda-l-gutter {
-  inset: max(12px, min(48px, 12cqmin));
-}
-
-.mda-l-tick {
-  position: absolute;
-  pointer-events: none;
-}
-
-.mda-l-tick-tl-y,
-.mda-l-tick-bl-y {
-  left: 0;
-  width: var(--mda-l-stroke);
-  height: calc(var(--mda-l-arm) * 0.45);
-}
-
-.mda-l-tick-tr-y,
-.mda-l-tick-br-y {
-  right: 0;
-  width: var(--mda-l-stroke);
-  height: calc(var(--mda-l-arm) * 0.45);
-}
-
-.mda-l-tick-tl-x,
-.mda-l-tick-tr-x {
-  top: 0;
-  height: var(--mda-l-stroke);
-  width: calc(var(--mda-l-arm) * 0.45);
-}
-
-.mda-l-tick-bl-x,
-.mda-l-tick-br-x {
-  bottom: 0;
-  height: var(--mda-l-stroke);
-  width: calc(var(--mda-l-arm) * 0.45);
-}
-
-.mda-l-tick-tl-y {
-  top: 0;
-  transform: translate(calc(var(--mda-l-stroke) * -2), var(--mda-l-arm));
-}
-
-.mda-l-tick-tl-x {
-  left: 0;
-  transform: translate(var(--mda-l-arm), calc(var(--mda-l-stroke) * -2));
-}
-
-.mda-l-tick-tr-y {
-  top: 0;
-  transform: translate(calc(var(--mda-l-stroke) * 2), var(--mda-l-arm));
-}
-
-.mda-l-tick-tr-x {
-  right: 0;
-  transform: translate(calc(var(--mda-l-arm) * -1), calc(var(--mda-l-stroke) * -2));
-}
-
-.mda-l-tick-bl-y {
-  bottom: 0;
-  transform: translate(calc(var(--mda-l-stroke) * -2), calc(var(--mda-l-arm) * -1));
-}
-
-.mda-l-tick-bl-x {
-  left: 0;
-  transform: translate(var(--mda-l-arm), calc(var(--mda-l-stroke) * 2));
-}
-
-.mda-l-tick-br-y {
-  bottom: 0;
-  transform: translate(calc(var(--mda-l-stroke) * 2), calc(var(--mda-l-arm) * -1));
-}
-
-.mda-l-tick-br-x {
-  right: 0;
-  transform: translate(calc(var(--mda-l-arm) * -1), calc(var(--mda-l-stroke) * 2));
-}
-
-/* Technical grid watermark — opt-in on command shells only (not card cells). */
-.mda-grid-surface {
-  background-color: var(--mda-bg);
-  background-image:
-    linear-gradient(var(--mda-grid-mark) 1px, transparent 1px),
-    linear-gradient(90deg, var(--mda-grid-mark) 1px, transparent 1px);
-  background-size: 24px 24px;
-}
-
-/* Hazard stripe header band — CSS only; sparingly on status headers. */
-.mda-hazard-stripe {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    var(--mda-hazard-stripe-a),
-    var(--mda-hazard-stripe-a) 8px,
-    var(--mda-hazard-stripe-b) 8px,
-    var(--mda-hazard-stripe-b) 16px
-  );
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --mda-duration-fast: 0ms;
-    --mda-duration-base: 0ms;
-    --mda-duration-enter: 0ms;
-  }
+  mix-blend-mode: overlay;
 }
 
 /* === Radix UI Dialog Overrides === */
+/* Remove default Radix UI dialog styles to allow glassmorphism */
 [data-radix-dialog-content] {
   background: transparent !important;
   border: none !important;
@@ -332,158 +164,10 @@
   margin: 0 !important;
 }
 
-@keyframes onAutoFillStart {
-  from {
-    opacity: 0.99;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-input:-webkit-autofill,
-input:-webkit-autofill:hover,
-input:-webkit-autofill:focus {
-  animation-name: onAutoFillStart;
-  -webkit-text-fill-color: var(--mda-inverse-text);
-  caret-color: var(--mda-inverse-text);
-  transition: background-color 99999s ease-in-out 0s;
-  box-shadow: 0 0 0 1000px transparent inset;
-}
-
-/* Auth fields sit on dark chrome — keep autofill / icons at full inverse contrast */
-.mda-auth-field input,
-.mda-auth-field input:-webkit-autofill,
-.mda-auth-field input:-webkit-autofill:hover,
-.mda-auth-field input:-webkit-autofill:focus {
-  -webkit-text-fill-color: var(--mda-inverse-text) !important;
-  caret-color: var(--mda-inverse-text);
-  color: var(--mda-inverse-text);
-}
-
-.mda-auth-field svg {
-  color: var(--mda-inverse-text);
-  opacity: 1;
-}
-
+/* === Drag and Drop Fixes === */
+/* Prevent transitions and animations during drag operations */
 [data-dragging="true"] {
   transition: none !important;
   animation: none !important;
 }
-
-/* === Phase 2a loaders (CSS-first; honor prefers-reduced-motion) === */
-@keyframes mda-quad-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-    transform: scale(0.92);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes mda-wave-bar {
-  0%,
-  100% {
-    height: 28%;
-  }
-  50% {
-    height: 100%;
-  }
-}
-
-.mda-loader-quad-cell {
-  animation: mda-quad-pulse 1.1s ease-in-out infinite;
-}
-
-.mda-loader-quad-cell:nth-child(1) {
-  animation-delay: 0s;
-}
-.mda-loader-quad-cell:nth-child(2) {
-  animation-delay: 0.15s;
-}
-.mda-loader-quad-cell:nth-child(3) {
-  animation-delay: 0.3s;
-}
-.mda-loader-quad-cell:nth-child(4) {
-  animation-delay: 0.45s;
-}
-
-.mda-loader-wave-bar {
-  height: 40%;
-  animation: mda-wave-bar 0.9s ease-in-out infinite;
-}
-
-.mda-loader-static .mda-loader-quad-cell,
-.mda-loader-static .mda-loader-wave-bar {
-  animation: none;
-}
-
-.mda-loader-static .mda-loader-quad-cell {
-  opacity: 0.85;
-  transform: none;
-}
-
-.mda-loader-static .mda-loader-wave-bar {
-  height: 55%;
-}
-
-/*
- * The preview opens to the right of the card. The popper wrapper is what
- * actually receives the hit test, so without this the next card to the right
- * never sees the pointer. The wrapper is also translated, and a translated
- * ancestor drops a child's backdrop-filter. The blur lives on the wrapper.
- */
-[data-radix-popper-content-wrapper]:has(.mda-preview-content) {
-  pointer-events: none;
-  background-color: transparent;
-  -webkit-backdrop-filter: blur(12px) saturate(160%);
-  backdrop-filter: blur(12px) saturate(160%);
-}
-
-
-/* Workshop ↔ Archives. 200ms crossfade. Snapshots only; nothing is morphed. */
-::view-transition-old(root) {
-  animation: 200ms cubic-bezier(0, 0, 0.2, 1) both mda-vt-fade-out;
-}
-
-::view-transition-new(root) {
-  animation: 200ms cubic-bezier(0, 0, 0.2, 1) both mda-vt-fade-in;
-}
-
-@keyframes mda-vt-fade-out {
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes mda-vt-fade-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
-  }
-
-  .mda-loader-quad-cell,
-  .mda-loader-wave-bar {
-    animation: none;
-  }
-
-  .mda-loader-quad-cell {
-    opacity: 0.85;
-  }
-
-  .mda-loader-wave-bar {
-    height: 55%;
-  }
-}
-
 

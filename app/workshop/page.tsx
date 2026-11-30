@@ -1,16 +1,9 @@
-import { Suspense, type ReactNode } from "react";
-import WorkshopPage from "./workshop-client";
+import { redirect } from "next/navigation";
 
-export default function WorkshopRoute(): ReactNode {
-  return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[color:var(--mda-bg)] font-mda text-white">
-          Loading workshop…
-        </div>
-      }
-    >
-      <WorkshopPage />
-    </Suspense>
-  );
+/**
+ * v2 Workshop chrome is retired for v1 Hardened.
+ * Preserve the URL so old links land on the production deck builder.
+ */
+export default function WorkshopRedirectPage() {
+  redirect("/deck-builder");
 }

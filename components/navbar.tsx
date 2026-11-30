@@ -4,24 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button } from "./ui/button";
 import { cn } from "../lib/utils";
-import { Layers, Save } from "lucide-react";
-import { openLoginModal } from "@/hooks/useOpenLoginModal";
+import { Layers, Save, FlaskConical } from "lucide-react";
+import { openLoginModal } from "../lib/helpers";
 import { useUserStore } from "../store/useUserStore";
 import { UserMenu } from "./ui/user-menu";
 import MDAIcon from "@/public/images/MDA_Logo_One.svg";
-import { MdaBrandTitle } from "@/components/mda/brand-lockup";
-
-/** Primary app destinations — Matchups/Combos live inside Workshop. */
-export const PRIMARY_NAV_ITEMS = [
-  {
-    name: "Workshop",
-    href: "/workshop",
-  },
-  {
-    name: "Deck Archives",
-    href: "/deck-archives",
-  },
-] as const;
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -29,21 +16,26 @@ export default function Navbar() {
 
   const navItems = [
     {
-      name: "Workshop",
-      href: "/workshop",
+      name: "Deck Builder",
+      href: "/deck-builder",
       icon: <Layers className="h-4 w-4 mr-2" />,
     },
     {
-      name: "Deck Archives",
-      href: "/deck-archives",
+      name: "Saved Decks",
+      href: "/saved-decks",
       icon: <Save className="h-4 w-4 mr-2" />,
+    },
+    {
+      name: "Deck Tester",
+      href: "/deck-tester",
+      icon: <FlaskConical className="h-4 w-4 mr-2" />,
     },
   ];
 
   return (
     <header className="w-full z-[30] border-b border-white/10 bg-white/5 backdrop-blur-xl">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center w-full">
+        <div className="flex h-14 items-center w-full">
             <Link
               href="/"
               className="mr-6 flex items-center space-x-0"
@@ -51,7 +43,12 @@ export default function Navbar() {
             >
               <div className="flex items-center gap-3">
                 <MDAIcon className="w-14 h-14" aria-hidden="true" />
-                <MdaBrandTitle className="text-white" />
+                <span
+                  className="tracking-wider uppercase text-white"
+                  style={{ fontFamily: "var(--font-heading)" }}
+                >
+                  Master Deck Alchemist
+                </span>
               </div>
             </Link>
             <nav
