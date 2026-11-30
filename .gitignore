@@ -111,3 +111,15 @@ supabase/migrations/*.sql
 # (__tests__/combos, __tests__/engine, __tests__/meta) and must stay in git for CI.
 !supabase/migrations/*combo_graph*.sql
 !supabase/migrations/*deck_combo_lines*.sql
+# v1 Hardened PR 3 schema additive (bitmasks, RPCs, combo drop) — Jest + db push.
+!supabase/migrations/*drop_combo_surfaces*.sql
+!supabase/migrations/*card_intelligence*.sql
+!supabase/migrations/*replacement_and_save_rpcs*.sql
+!supabase/migrations/*get_replacement_candidates*.sql
+!supabase/migrations/*save_deck_atomic*.sql
+!supabase/migrations/*rpc_grants*.sql
+!supabase/migrations/*grant_replacement_candidates*.sql
+!supabase/migrations/*revoke_save_deck_atomic*.sql
+!supabase/migrations/*grant_save_deck_atomic*.sql
+!supabase/migrations/*pgrst_reload*.sql
+!supabase/migrations/*remote_history_stub*.sql

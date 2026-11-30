@@ -1,13 +1,14 @@
 /**
  * Resolve bridge / convert archetypes for optimize mode.
- * Combines question aliases, deck archetypes, and curated combo_templates names.
+ * Combines question aliases, deck archetypes, and optional known labels
+ * (combo_templates dropped in PR 3 — aliases + deck archetypes remain).
  */
 
 export interface BridgeResolveArgs {
   question: string;
   /** Dominant / secondary archetypes already on the live deck. */
   deckArchetypes?: string[];
-  /** Distinct archetype_name values from combo_templates (format-scoped). */
+  /** Optional known archetype labels (historically combo_templates names). */
   knownTemplateArchetypes?: string[];
   max?: number;
 }

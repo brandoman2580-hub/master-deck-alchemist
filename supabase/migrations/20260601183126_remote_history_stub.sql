@@ -1,0 +1,1 @@
+-- Remote history stub for 20260601183126 (already applied on izshwywgfaozmisedwxm).\n-- No-op so supabase db push can reconcile divergent histories.\nselect 1;\n
