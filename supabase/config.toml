@@ -1,7 +1,7 @@
-# Supabase function config — Phase 1a sanitation
+# Supabase function config — Phase 1a sanitation + v1 Hardened PR1 hygiene
 # Only LIVE product + LIVE/UNKNOWN ops functions. Ghosts and NOT_LIVE removed.
-# Undeploy of retired functions is still pending. The parked sources formerly kept in
-# _deprecated/supabase-functions/ were deleted in Phase A and now live only in git history.
+# Undeploy of retired remotes is still pending (incl. combo-compiler if still deployed).
+# Parked sources formerly in _deprecated/supabase-functions/ live only in git history.
 
 [functions.strategist]
 enabled = true
@@ -23,11 +23,6 @@ entrypoint = "./functions/create-deck-share/index.ts"
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/get-deck-share/index.ts"
-
-[functions.combo-compiler]
-enabled = true
-verify_jwt = true
-entrypoint = "./functions/combo-compiler/index.ts"
 
 [functions.meta-stats]
 enabled = true

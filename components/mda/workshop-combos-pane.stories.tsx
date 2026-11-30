@@ -86,10 +86,12 @@ export const SleepyMemoryLine: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Add a row below play 1" }));
     await expect(canvas.getByText("Play 2")).toBeInTheDocument();
-    await expect(canvas.getByRole("tab", { name: "Purrely Sleepy Memory Line" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    // Board chrome uses an inline rename control (Boards dialog), not a tablist.
+    await expect(
+      canvas.getByRole("button", {
+        name: "Combo board name, Purrely Sleepy Memory Line. Click to rename.",
+      }),
+    ).toBeInTheDocument();
   },
 };
 
