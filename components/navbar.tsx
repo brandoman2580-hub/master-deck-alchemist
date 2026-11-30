@@ -10,6 +10,13 @@ import { useUserStore } from "../store/useUserStore";
 import { UserMenu } from "./ui/user-menu";
 import MDAIcon from "@/public/images/MDA_Logo_One.svg";
 
+/** Production v1 primary destinations (Workshop chrome retired in PR 1b). */
+export const PRIMARY_NAV_ITEMS = [
+  { name: "Deck Builder", href: "/deck-builder" },
+  { name: "Saved Decks", href: "/saved-decks" },
+  { name: "Deck Tester", href: "/deck-tester" },
+] as const;
+
 export default function Navbar() {
   const pathname = usePathname();
   const user = useUserStore((state) => state.user);

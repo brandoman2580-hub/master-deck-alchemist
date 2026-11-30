@@ -1,22 +1,23 @@
 import { PRIMARY_NAV_ITEMS } from "@/components/navbar";
 
 /**
- * Deck Tester was removed in Facts Brain Phase 0. Matchups and Combos
- * live under Workshop — nav must not resurrect the legacy route.
+ * PR 1b restores production v1 chrome. Primary nav is Builder / Saved / Tester.
+ * Workshop is no longer a primary destination (URL redirects to /deck-builder).
  */
 describe("PRIMARY_NAV_ITEMS", () => {
-  it("includes Workshop and Deck Archives only", () => {
+  it("includes production v1 destinations", () => {
     expect(PRIMARY_NAV_ITEMS.map((item) => item.href)).toEqual([
-      "/workshop",
-      "/deck-archives",
+      "/deck-builder",
+      "/saved-decks",
+      "/deck-tester",
     ]);
   });
 
-  it("does not expose the removed Deck Tester route", () => {
+  it("does not expose Workshop as a primary nav item", () => {
     const hrefs = PRIMARY_NAV_ITEMS.map((item) => item.href);
-    expect(hrefs).not.toContain("/deck-tester");
+    expect(hrefs).not.toContain("/workshop");
     expect(
-      PRIMARY_NAV_ITEMS.some((item) => item.name === "Deck Tester"),
+      PRIMARY_NAV_ITEMS.some((item) => item.name === "Workshop"),
     ).toBe(false);
   });
 });
