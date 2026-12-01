@@ -26,6 +26,7 @@ describe("useLiveDeckStore", () => {
     useLiveDeckStore.getState().clearDeck("Master Duel");
     useLiveDeckStore.getState().setBanlist({});
     useLiveDeckStore.getState().setError(null);
+    useLiveDeckStore.setState({ hasRestoredSession: false });
   });
 
   it("adds and removes cards and marks dirty", () => {
@@ -99,5 +100,11 @@ describe("useLiveDeckStore", () => {
 
     expect(useLiveDeckStore.getState().isDirty).toBe(true);
     expect(useLiveDeckStore.getState().currentDeck.mainDeck).toHaveLength(1);
+  });
+
+  it("starts with session unrestored and can mark restored", () => {
+    expect(useLiveDeckStore.getState().hasRestoredSession).toBe(false);
+    useLiveDeckStore.getState().markSessionRestored();
+    expect(useLiveDeckStore.getState().hasRestoredSession).toBe(true);
   });
 });

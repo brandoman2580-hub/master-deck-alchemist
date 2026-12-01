@@ -39,6 +39,10 @@ import {
 } from "@/lib/animations";
 import { detectMetaDeck } from "../../lib/v1/utils/metaDetector";
 import { useMasterDuelRarity } from "../../hooks/useMasterDuelRarity";
+import {
+  EMPTY_LIVE_DECK_STATS,
+  SSR_LIVE_DECK_PLACEHOLDER,
+} from "@/store/liveDeckStore";
 
 export default function DeckBuilder() {
   const {
@@ -51,6 +55,16 @@ export default function DeckBuilder() {
     updateDeckMode,
     banlist,
   } = useDeck();
+
+  /**
+   * Layout-level DeckProvider can restore sessionStorage before this page
+   * hydrates (selective hydration). Keep first paint identical to SSR empty
+   * deck, then reveal the live deck after this component mounts.
+   */
+  const [hasMounted, setHasMounted] = useState(false);
+  useEffect(() => {
+    setHasMounted(true);
+  }, []);
 
   // State -----------------------------------------------
   const [activeDragCard, setActiveDragCard] = useState<Card | null>(null);
@@ -421,14 +435,16 @@ export default function DeckBuilder() {
     [currentDeck, handleRemoveCardFromDeck],
   );
 
-  const stats = getDeckStats();
+  const liveStats = getDeckStats();
+  const stats = hasMounted ? liveStats : EMPTY_LIVE_DECK_STATS;
+  const renderDeck = hasMounted ? currentDeck : SSR_LIVE_DECK_PLACEHOLDER;
   const pageRef = useRef<HTMLDivElement>(null);
 
   // Fetch Master Duel rarity for deck cards (display in badges & cost)
   const deckCardIds = [
-    ...currentDeck.mainDeck,
-    ...currentDeck.extraDeck,
-    ...currentDeck.sideDeck,
+    ...renderDeck.mainDeck,
+    ...renderDeck.extraDeck,
+    ...renderDeck.sideDeck,
   ].map((c) => c.id);
   const mdRarityMap = useMasterDuelRarity(deckCardIds, deckFormat);
 
@@ -504,8 +520,8 @@ export default function DeckBuilder() {
                   <div className="p-4 sm:p-6 flex-1 min-h-0 flex flex-col overflow-y-auto">
                     <CardUI className="bg-transparent h-full flex flex-col">
                       <DeckHeader
-                        currentDeckName={currentDeck.name || ""}
-                        currentDeck={currentDeck}
+                        currentDeckName={renderDeck.name || ""}
+                        currentDeck={renderDeck}
                         user={user}
                         deckFormat={deckFormat}
                         setDeckFormat={setDeckFormat}
@@ -513,9 +529,9 @@ export default function DeckBuilder() {
                         clearDeck={clearDeck}
                         renameDeck={renameDeck}
                         hasCards={
-                          currentDeck.mainDeck.length > 0 ||
-                          currentDeck.extraDeck.length > 0 ||
-                          currentDeck.sideDeck.length > 0
+                          renderDeck.mainDeck.length > 0 ||
+                          renderDeck.extraDeck.length > 0 ||
+                          renderDeck.sideDeck.length > 0
                         }
                         mdRarityMap={mdRarityMap}
                         cardLookup={cardLookup}
@@ -527,7 +543,7 @@ export default function DeckBuilder() {
                       />
                       <DeckTabs
                         stats={stats}
-                        currentDeck={currentDeck}
+                        currentDeck={renderDeck}
                         deckFormat={deckFormat}
                         activeDragId={activeDragId}
                         removingDeckCardIds={removingDeckCardIds}
@@ -547,7 +563,7 @@ export default function DeckBuilder() {
               {/* Right side - Card Browser */}
               <div className="flex flex-col min-h-0">
                   <CardBrowser
-                    currentDeck={currentDeck}
+                    currentDeck={renderDeck}
                     deckFormat={deckFormat}
                     activeDragId={activeDragId}
                     activeDragCard={activeDragCard}
