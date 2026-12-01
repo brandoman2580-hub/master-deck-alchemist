@@ -1,23 +1,21 @@
 import { PRIMARY_NAV_ITEMS } from "@/components/navbar";
 
 /**
- * PR 1b restores production v1 chrome. Primary nav is Builder / Saved / Tester.
- * Workshop is no longer a primary destination (URL redirects to /deck-builder).
+ * Canonical primary nav: `/workshop`, `/deck-archives`, `/deck-tester`.
+ * Legacy `/deck-builder` and `/saved-decks` redirect via next.config.
  */
 describe("PRIMARY_NAV_ITEMS", () => {
-  it("includes production v1 destinations", () => {
+  it("includes canonical destinations only", () => {
     expect(PRIMARY_NAV_ITEMS.map((item) => item.href)).toEqual([
-      "/deck-builder",
-      "/saved-decks",
+      "/workshop",
+      "/deck-archives",
       "/deck-tester",
     ]);
   });
 
-  it("does not expose Workshop as a primary nav item", () => {
+  it("does not expose legacy path names in primary nav", () => {
     const hrefs = PRIMARY_NAV_ITEMS.map((item) => item.href);
-    expect(hrefs).not.toContain("/workshop");
-    expect(
-      PRIMARY_NAV_ITEMS.some((item) => item.name === "Workshop"),
-    ).toBe(false);
+    expect(hrefs).not.toContain("/deck-builder");
+    expect(hrefs).not.toContain("/saved-decks");
   });
 });

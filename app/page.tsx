@@ -113,7 +113,7 @@ function Hero() {
                   size="lg"
                   className="h-14 px-8"
                 >
-                  <Link href="/deck-builder" className="flex items-center gap-3">
+                  <Link href="/workshop" className="flex items-center gap-3">
                     Launch Deck Builder
                     <ArrowRight className="h-5 w-5" aria-hidden />
                   </Link>
@@ -127,7 +127,7 @@ function Hero() {
                   variant="outline"
                   className="h-14 px-8"
                 >
-                  <Link href="/saved-decks">View Saved Decks</Link>
+                  <Link href="/deck-archives">View Saved Decks</Link>
                 </Button>
               </motion.div>
             </motion.div>

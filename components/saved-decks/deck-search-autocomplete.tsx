@@ -76,7 +76,7 @@ export function DeckSearchAutocomplete({
     } else {
       try {
         await loadDeck(deck.id);
-        router.push("/deck-builder");
+        router.push("/workshop");
       } catch (error) {
         // Failed to load deck
       }

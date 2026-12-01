@@ -9,21 +9,16 @@ import { useSupabaseUserSync } from "../hooks/useSupabaseUserSync";
 import { AppQueryProvider } from "@/lib/query/client";
 
 /**
- * Routes that own their own chrome (no legacy Navbar).
- * Production v1 landing/builder/tester/saved-decks use the Navbar.
+ * Routes that own their own chrome (no production v1 Navbar).
+ * Canonical `/workshop` and `/deck-archives` use v1 Navbar chrome.
  */
 function usesMdaShell(pathname: string): boolean {
-  return (
-    pathname.startsWith("/deck-archives") ||
-    pathname.startsWith("/workshop") ||
-    pathname.startsWith("/auth/reset-password")
-  );
+  return pathname.startsWith("/auth/reset-password");
 }
 
 export function Providers({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   const hideLegacyNavbar = usesMdaShell(pathname);
-  const archivesOwnsLandmarks = pathname.startsWith("/deck-archives");
   useSupabaseUserSync();
 
   // Catalog hydrate lives in DeckProvider via useCardLibrary (Query + IDB).
@@ -39,21 +34,15 @@ export function Providers({ children }: { children: ReactNode }) {
         <DeckProvider>
           <div className="relative z-20 flex min-h-screen flex-col">
             {hideLegacyNavbar ? null : <Navbar />}
-            {archivesOwnsLandmarks ? (
-              <div className="min-h-0 flex-1 overflow-y-auto scroll-smooth">
-                {children}
-              </div>
-            ) : (
-              <main
-                id="main-content"
-                className="min-h-0 flex-1"
-                tabIndex={-1}
-                aria-label="Main content"
-                role="main"
-              >
-                {children}
-              </main>
-            )}
+            <main
+              id="main-content"
+              className="min-h-0 flex-1"
+              tabIndex={-1}
+              aria-label="Main content"
+              role="main"
+            >
+              {children}
+            </main>
           </div>
         </DeckProvider>
       </AppQueryProvider>

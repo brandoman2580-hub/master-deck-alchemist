@@ -10,10 +10,13 @@ import { useUserStore } from "../store/useUserStore";
 import { UserMenu } from "./ui/user-menu";
 import MDAIcon from "@/public/images/MDA_Logo_One.svg";
 
-/** Production v1 primary destinations (Workshop chrome retired in PR 1b). */
+/**
+ * Canonical primary destinations (production v1 chrome, updated route names).
+ * `/workshop` ← was `/deck-builder`; `/deck-archives` ← was `/saved-decks`.
+ */
 export const PRIMARY_NAV_ITEMS = [
-  { name: "Deck Builder", href: "/deck-builder" },
-  { name: "Saved Decks", href: "/saved-decks" },
+  { name: "Deck Builder", href: "/workshop" },
+  { name: "Saved Decks", href: "/deck-archives" },
   { name: "Deck Tester", href: "/deck-tester" },
 ] as const;
 
@@ -24,12 +27,12 @@ export default function Navbar() {
   const navItems = [
     {
       name: "Deck Builder",
-      href: "/deck-builder",
+      href: "/workshop",
       icon: <Layers className="h-4 w-4 mr-2" />,
     },
     {
       name: "Saved Decks",
-      href: "/saved-decks",
+      href: "/deck-archives",
       icon: <Save className="h-4 w-4 mr-2" />,
     },
     {
