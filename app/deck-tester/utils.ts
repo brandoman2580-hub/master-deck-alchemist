@@ -1,9 +1,8 @@
 import { DeckType, Deck } from "@/types/types";
-import type { DeckTesterAgentResponse } from "@/types/ai-agents";
 
 /**
- * Format deck data from Supabase format to DeckType
- * Handles both Deck format (with mainDeck/extraDeck/sideDeck) and Supabase format (with cards.main/extra/side)
+ * Format deck data from Supabase format to DeckType.
+ * Handles both Deck format (with mainDeck/extraDeck/sideDeck) and Supabase format (with cards.main/extra/side).
  */
 export function formatDeck(
   d:
@@ -56,24 +55,4 @@ export function formatDeck(
       (supabaseDeck.mode as DeckType["deckFormat"] | undefined) ||
       "Master Duel",
   };
-}
-
-/**
- * Calculate token usage percentage
- */
-export function calculateTokenUsagePercent(
-  aiResult: DeckTesterAgentResponse | null,
-  maxTokens: number = 100000,
-): number {
-  if (!aiResult?.estimated_cost?.tokens_used) return 0;
-  return Math.min((aiResult.estimated_cost.tokens_used / maxTokens) * 100, 100);
-}
-
-/**
- * Get banlist format string from deck mode
- */
-export function getBanlistFormat(
-  deckFormat: "TCG" | "Master Duel",
-): "TCG" | "MASTER_DUEL" {
-  return deckFormat === "Master Duel" ? "MASTER_DUEL" : "TCG";
 }
