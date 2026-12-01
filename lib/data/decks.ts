@@ -83,17 +83,55 @@ export async function saveDeck(
     }
   }
 
+  const cardsJson = {
+    main: deck.mainDeck,
+    extra: deck.extraDeck,
+    side: deck.sideDeck,
+  };
+
+  // Prefer atomic RPC (PR 3); fall back to direct upsert if RPC is unavailable.
+  const { data: rpcData, error: rpcError } = await supabase.rpc(
+    "save_deck_atomic",
+    {
+      p_deck_id: deck.id,
+      p_title: deck.name,
+      p_cards_json: cardsJson,
+      p_mode: deck.deckFormat,
+      p_is_pinned: deck.isPinned ?? false,
+    },
+  );
+
+  if (!rpcError && rpcData) {
+    return rpcData;
+  }
+
+  const rpcMissing =
+    rpcError &&
+    (/Could not find the function|PGRST202|404|does not exist/i.test(
+      rpcError.message ?? "",
+    ) ||
+      rpcError.code === "PGRST202");
+
+  if (rpcError && !rpcMissing) {
+    const message = rpcError.message ?? "";
+    if (
+      message.includes(DECK_CAP_EXCEEDED_CODE) ||
+      message.includes("75 decks")
+    ) {
+      throw new Error(
+        `${DECK_CAP_EXCEEDED_CODE}: ${deckCapExceededMessage(DECK_CAP_HARD)}`,
+      );
+    }
+    throw rpcError;
+  }
+
   const { data, error } = await supabase
     .from("decks")
     .upsert({
       id: deck.id,
       user_id: userId,
       name: deck.name,
-      cards: {
-        main: deck.mainDeck,
-        extra: deck.extraDeck,
-        side: deck.sideDeck,
-      },
+      cards: cardsJson,
       updated_at: new Date().toISOString(),
       mode: deck.deckFormat,
       is_pinned: deck.isPinned ?? false,

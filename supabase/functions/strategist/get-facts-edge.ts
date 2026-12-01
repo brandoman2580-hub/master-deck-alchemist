@@ -600,61 +600,24 @@ async function loadComboTemplates(
 }
 
 /**
- * Distinct archetype_name values from combo_templates for a format
- * (used to resolve free-form bridge phrases against curated labels).
+ * combo_templates dropped in v1 Hardened PR 3 — bridge resolve uses aliases only.
  */
 export async function listComboTemplateArchetypeNames(
-  supabase: SupabaseClient,
-  format: EngineFormat,
+  _supabase: SupabaseClient,
+  _format: EngineFormat,
 ): Promise<string[]> {
-  const { data } = await supabase
-    .from("combo_templates")
-    .select("archetype_name")
-    .eq("format", format)
-    .limit(200);
-  const names = (data ?? [])
-    .map((row) => String(row.archetype_name ?? "").trim())
-    .filter((n) => n.length >= 2);
-  return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+  return [];
 }
 
 /**
- * Load curated combo graphs for one or more archetypes (optimize bridge asks).
+ * combo_templates dropped in v1 Hardened PR 3 — no curated combo graphs.
  */
 export async function loadComboTemplatesForArchetypes(
-  supabase: SupabaseClient,
-  format: EngineFormat,
-  archetypes: string[],
+  _supabase: SupabaseClient,
+  _format: EngineFormat,
+  _archetypes: string[],
 ): Promise<ComboTemplateRow[]> {
-  const cleaned = [
-    ...new Set(archetypes.map((a) => a.trim()).filter((a) => a.length >= 2)),
-  ].slice(0, 4);
-
-  let query = supabase
-    .from("combo_templates")
-    .select("id, archetype_name, format, name, bosses, graph, killers")
-    .eq("format", format)
-    .limit(40);
-
-  if (cleaned.length === 1) {
-    query = query.ilike("archetype_name", `%${cleaned[0]}%`);
-  } else if (cleaned.length > 1) {
-    const orFilter = cleaned
-      .map((a) => `archetype_name.ilike.%${a}%`)
-      .join(",");
-    query = query.or(orFilter);
-  }
-
-  const { data } = await query;
-  return (data ?? []).map((row) => ({
-    id: String(row.id),
-    archetypeName: String(row.archetype_name),
-    format: row.format as EngineFormat,
-    name: String(row.name),
-    bosses: (row.bosses as string[]) ?? [],
-    graph: row.graph as ComboTemplateRow["graph"],
-    killers: (row.killers as string[]) ?? [],
-  }));
+  return [];
 }
 
 export { VARIANT_ITERATIONS, DEFAULT_ITERATIONS };
