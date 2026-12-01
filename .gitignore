@@ -122,4 +122,5 @@ supabase/migrations/*.sql
 !supabase/migrations/*revoke_save_deck_atomic*.sql
 !supabase/migrations/*grant_save_deck_atomic*.sql
 !supabase/migrations/*pgrst_reload*.sql
+!supabase/migrations/*strategist_call_log*.sql
 !supabase/migrations/*remote_history_stub*.sql

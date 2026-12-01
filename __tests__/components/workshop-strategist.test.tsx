@@ -185,7 +185,7 @@ describe("Workshop Strategist UI", () => {
     expect(scrollIntoView).toHaveBeenCalled();
   });
 
-  it("shows View Combos soft CTA and calls onOpenWorkshopTab", () => {
+  it("hides combo soft CTA after PR5 strip (workshop_combos)", () => {
     const onOpen = jest.fn();
     render(
       <StrategistThread
@@ -211,14 +211,11 @@ describe("Workshop Strategist UI", () => {
       />,
     );
 
-    const cta = screen.getByTestId("workshop-tab-cta");
-    expect(cta).toHaveTextContent("Combos");
-    expect(screen.getByText("Open tab")).toBeInTheDocument();
-    fireEvent.click(cta);
-    expect(onOpen).toHaveBeenCalledWith("combos");
+    expect(screen.queryByTestId("workshop-tab-cta")).not.toBeInTheDocument();
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("shows View Matchups soft CTA for workshop_matchups hint", () => {
+  it("hides matchup soft CTA after PR5 strip (workshop_matchups)", () => {
     const onOpen = jest.fn();
     render(
       <StrategistThread
@@ -236,8 +233,8 @@ describe("Workshop Strategist UI", () => {
         onOpenWorkshopTab={onOpen}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /Matchups tab/i }));
-    expect(onOpen).toHaveBeenCalledWith("matchups");
+    expect(screen.queryByTestId("workshop-tab-cta")).not.toBeInTheDocument();
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("hides workshop CTA when Facts hint is absent", () => {

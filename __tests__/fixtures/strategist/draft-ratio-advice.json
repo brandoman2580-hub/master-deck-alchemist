@@ -1,0 +1,18 @@
+{
+  "id": "draft_ratio_advice_v1",
+  "status": "draft",
+  "notes": "PR5 draft golden — replace with Brandin-approved sample in PR7",
+  "request": {
+    "deckHash": "deadbeef",
+    "intent": "How should I adjust my card ratios for better consistency?",
+    "hand": null
+  },
+  "response": {
+    "mode": "tune_copies",
+    "answer": "Trim the 3-ofs that collide on your normal summon and keep two reliable starters.",
+    "redirectHint": null,
+    "recommendations": [],
+    "mustContainAnswer": ["starters", "Trim"],
+    "forbidRedirectHints": ["workshop_combos", "workshop_matchups"]
+  }
+}

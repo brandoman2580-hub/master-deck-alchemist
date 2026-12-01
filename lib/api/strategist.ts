@@ -76,6 +76,22 @@ function userFacingChatError(
   }
 
   if (
+    status === 429 ||
+    errorData.code === "budget_exhausted"
+  ) {
+    return typeof errorData.message === "string" && errorData.message
+      ? errorData.message
+      : "You've used your 5 Strategist analyses for now. Come back later — cached advice for the same deck still works.";
+  }
+
+  if (
+    errorData.code === "deck_required" ||
+    errorData.code === "empty_candidates"
+  ) {
+    return primary || "Strategist needs a complete deck profile and candidate pool.";
+  }
+
+  if (
     primary &&
     !/GROQ|FactsEnvelope|Monte Carlo|stack|exception|internal|supabase|jwt|token is empty/i
       .test(primary)

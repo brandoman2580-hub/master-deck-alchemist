@@ -257,7 +257,7 @@ export function CardBrowser({
 
   return (
     <div className="relative grid grid-rows-[auto_1fr] h-full min-h-0 overflow-hidden" style={{ height: "100%" }}>
-      {/* Tabbed Interface: Card Browser + AI Assistant */}
+      {/* Tabbed Interface: Card Browser + Strategist */}
       <div className="grid grid-rows-[auto_1fr] h-full min-h-0 overflow-hidden" style={{ height: "100%" }}>
         {/* Custom Tab List with Slide Animation */}
         <div className="pb-2 flex-shrink-0">
@@ -308,13 +308,14 @@ export function CardBrowser({
                   : "text-white/60 hover:text-white/80"
               }`}
               aria-pressed={activeTab === "assistant"}
+              aria-label="Strategist"
               style={{
                 background: "transparent",
                 position: "relative",
               }}
             >
               <Bot className="h-4 w-4" />
-              AI Assistant
+              Strategist
             </motion.button>
           </div>
         </div>

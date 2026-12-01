@@ -1,0 +1,24 @@
+{
+  "id": "draft_hand_trap_adds_v1",
+  "status": "draft",
+  "notes": "PR5 draft golden — pool-grounded adds only; PR7 sign-off",
+  "request": {
+    "deckHash": "cafebabe",
+    "intent": "Which hand traps should I consider adding from legal candidates?",
+    "hand": null
+  },
+  "candidatePool": [
+    { "cardId": "14558127", "name": "Ash Blossom & Joyous Spring" },
+    { "cardId": "10045474", "name": "Infinite Impermanence" }
+  ],
+  "response": {
+    "mode": "discover_synergy",
+    "answer": "From your legal candidates, Ash Blossom & Joyous Spring and Infinite Impermanence cover the most common choke points.",
+    "redirectHint": null,
+    "recommendations": [
+      { "cardId": "14558127", "cardName": "Ash Blossom & Joyous Spring", "action": "add" }
+    ],
+    "mustContainAnswer": ["Ash Blossom"],
+    "forbidRedirectHints": ["workshop_combos", "workshop_matchups"]
+  }
+}

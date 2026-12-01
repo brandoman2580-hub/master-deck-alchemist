@@ -50,6 +50,13 @@ const customJestConfig = {
   testEnvironment: "jest-environment-jsdom",
   roots: ["<rootDir>"],
   testMatch: ["**/__tests__/**/*.test.ts", "**/__tests__/**/*.test.tsx"],
+  // Local git worktrees nest under the repo and must not run against tip sources.
+  testPathIgnorePatterns: [
+    "/node_modules/",
+    "/.next/",
+    "/.worktrees/",
+    "<rootDir>/\\.worktrees/",
+  ],
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/$1",
   },

@@ -421,7 +421,7 @@ function fallbackCoachResponse(
           evidenceIds: [EvidenceIds.grade],
         },
       ],
-      redirectHint: "workshop_combos",
+      // PR5: no workshop_combos soft-direct
     };
   }
 
@@ -437,7 +437,7 @@ function fallbackCoachResponse(
                 `${m.opponentArchetype}${m.tier ? ` (T${m.tier})` : ""}`,
             )
             .join(", ")}. Lean on your hand traps and breakers accordingly — I won't invent a live meta tier beyond these snapshots.`
-          : "Matchup tags are thin for this list. Check the Meta panel for tier snapshots, then ask again with a saved legal deck.",
+          : "Matchup tags are thin for this list. Ask about ratios or interaction coverage on this saved list instead.",
       confidence: top.length ? "medium" : "low",
       limitations: [
         "Matchups are tag-readiness scores, not full BO3 side plans.",
@@ -446,7 +446,7 @@ function fallbackCoachResponse(
         ...baseEvidence,
         { claim: "Matchup readiness", evidenceIds: [EvidenceIds.matchups] },
       ],
-      ...(top.length > 0 ? { redirectHint: "workshop_matchups" as const } : {}),
+      // PR5: no workshop_matchups soft-direct
     };
   }
 
@@ -459,7 +459,7 @@ function fallbackCoachResponse(
           (m) =>
             `${m.opponentArchetype}${m.tier ? ` (T${m.tier})` : ""}`,
         )
-        .join(", ")}. Use the Matchups tab for the full readiness snapshot — I won't invent BO3 side sheets.`,
+        .join(", ")}. I won't invent BO3 side sheets — ask for specific cuts/adds on this list.`,
       confidence: "medium",
       limitations: [
         "Side advice is readiness-tagged, not a full tournament side deck script.",
@@ -468,7 +468,7 @@ function fallbackCoachResponse(
         ...baseEvidence,
         { claim: "Matchup readiness", evidenceIds: [EvidenceIds.matchups] },
       ],
-      redirectHint: "workshop_matchups",
+      // PR5: no workshop_matchups soft-direct
     };
   }
 

@@ -27,8 +27,7 @@ interface ChatInterfaceProps {
 }
 
 /**
- * SMS-Style Chat Interface
- * Integrated with deck-assistant edge function API
+ * Strategist chat interface for the Card Library Assistant panel.
  */
 export function ChatInterface({ 
   currentDeck, 
@@ -93,20 +92,23 @@ export function ChatInterface({
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const handleSend = async () => {
-    if (!inputValue.trim() || isLoading || !isAuthenticated || isDeckEmpty) return;
+  const submitPrompt = async (userQuery: string) => {
+    if (!userQuery.trim() || isLoading || !isAuthenticated || isDeckEmpty) return;
 
-    const userQuery = inputValue.trim();
     const userMessage: Message = {
       id: Date.now().toString(),
       role: "user",
-      content: userQuery,
+      content: userQuery.trim(),
       timestamp: new Date(),
     };
 
     setMessages((prev) => [...prev, userMessage]);
     setInputValue("");
-    await sendMessage(userQuery, setMessages);
+    await sendMessage(userQuery.trim(), setMessages);
+  };
+
+  const handleSend = async () => {
+    await submitPrompt(inputValue);
   };
 
   const handleKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -131,7 +133,7 @@ export function ChatInterface({
       // Focus input on "/" key
       if (e.key === "/" && !isLoading) {
         e.preventDefault();
-        const input = document.querySelector('input[placeholder*="Ask about"]') as HTMLInputElement;
+        const input = document.querySelector('input[placeholder*="Ask Strategist"], input[placeholder*="Ask about"]') as HTMLInputElement;
         input?.focus();
       }
     };
@@ -151,6 +153,9 @@ export function ChatInterface({
             isAuthenticated={isAuthenticated}
             isDeckEmpty={isDeckEmpty}
             error={error}
+            onSelectPrompt={(prompt) => {
+              void submitPrompt(prompt);
+            }}
           />
         ) : (
           <>
