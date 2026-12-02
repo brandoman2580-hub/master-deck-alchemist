@@ -245,11 +245,17 @@ function buildDiagnostics(
 
   const collisions: Collision[] = [];
   const mainSize = deck.mainDeck.reduce((s, c) => s + (c.count ?? 1), 0);
-  if (mainSize > 40) {
+  if (mainSize > 60) {
     collisions.push({
-      code: "MAIN_OVER_MINIMUM",
-      severity: "info",
-      message: `Main deck is ${mainSize} cards; 40 maximizes draw consistency.`,
+      code: "MAIN_OVER_MAXIMUM",
+      severity: "warning",
+      message: `Main deck is ${mainSize} cards; maximum legal size is 60.`,
+    });
+  } else if (mainSize > 0 && mainSize < 40) {
+    collisions.push({
+      code: "MAIN_UNDER_MINIMUM",
+      severity: "warning",
+      message: `Main deck is ${mainSize} cards; minimum legal size is 40.`,
     });
   }
   if (mainSize >= 40 && coverage.starters < 6) {
@@ -288,11 +294,19 @@ function buildDiagnostics(
     }),
   );
 
+  const seenBossKeys = new Set<string>();
+  const uniqueBosses = bosses.filter((b) => {
+    const k = `${b.zone}:${b.name.toLowerCase()}`;
+    if (seenBossKeys.has(k)) return false;
+    seenBossKeys.add(k);
+    return true;
+  });
+
   return {
     collisions,
     roleCoverage: coverage,
     strategyFit,
-    bosses,
+    bosses: uniqueBosses,
     restrictions,
   };
 }

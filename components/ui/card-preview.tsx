@@ -228,7 +228,7 @@ export function CardPreview({
                 })()}
 
                 {/* Description */}
-                <div className="text-sm text-white/80 leading-relaxed">
+                <div className="font-open-sans text-sm text-white/85 leading-relaxed [text-wrap:pretty]">
                   {card.desc}
                 </div>
               </div>

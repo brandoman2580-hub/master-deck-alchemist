@@ -1,4 +1,5 @@
 import { createClient, getAccessToken } from "@/utils/supabase/client";
+import { isValidUuid } from "@/lib/utils/uuid";
 import type {
   AssistantMode,
   DeckCoachResponse,
@@ -10,6 +11,23 @@ import type { DeckSnapshot } from "@/lib/engine/deck-snapshot";
 
 export type { AssistantMode, DeckCoachResponse };
 
+export class StrategistApiError extends Error {
+  status: number;
+  code?: string;
+  remainingBudget?: number;
+
+  constructor(
+    message: string,
+    opts: { status: number; code?: string; remainingBudget?: number },
+  ) {
+    super(message);
+    this.name = "StrategistApiError";
+    this.status = opts.status;
+    this.code = opts.code;
+    this.remainingBudget = opts.remainingBudget;
+  }
+}
+
 export interface DeckAssistantChatRequest {
   deckId: string;
   userQuery: string;
@@ -18,6 +36,10 @@ export interface DeckAssistantChatRequest {
   format?: "TCG" | "MASTER_DUEL";
   /** Live Workshop list (id + count). Preferred over DB-saved cards for coaching. */
   deckSnapshot?: DeckSnapshot;
+  /** Card IDs already recommended in prior turns of this session. */
+  priorRecommendedCardIds?: number[];
+  /** Card IDs downvoted/rejected by the user. */
+  rejectedCardIds?: number[];
 }
 
 export interface DeckAssistantRecommendation {
@@ -56,6 +78,8 @@ export interface DeckAssistantChatResponse {
   question?: string;
   structured_query?: unknown;
   error?: string;
+  remaining_budget?: number;
+  cache_hit?: boolean;
 }
 
 /**
@@ -144,6 +168,8 @@ export async function sendChatMessage(
     mode: request.mode ?? "auto",
     format: request.format,
     deck_snapshot: request.deckSnapshot,
+    prior_recommended_card_ids: request.priorRecommendedCardIds,
+    rejected_card_ids: request.rejectedCardIds,
   });
 
   const response = await fetch(url, {
@@ -171,12 +197,22 @@ export async function sendChatMessage(
       errorData = {};
     }
 
-    throw new Error(
+    const code =
+      typeof errorData.code === "string" ? errorData.code : undefined;
+    const remainingBudget =
+      typeof errorData.remaining_budget === "number"
+        ? errorData.remaining_budget
+        : response.status === 429 || code === "budget_exhausted"
+          ? 0
+          : undefined;
+
+    throw new StrategistApiError(
       userFacingChatError(
         response.status,
         errorData,
         "Strategist could not review your deck right now. Try again.",
       ),
+      { status: response.status, code, remainingBudget },
     );
   }
 
@@ -226,6 +262,10 @@ export async function getConversationHistory(
     name?: string | null;
   }>
 > {
+  if (!isValidUuid(deckId)) {
+    return [];
+  }
+
   const accessToken = await getAccessToken();
 
   if (!accessToken) {
@@ -378,6 +418,10 @@ export async function getConversationMessages(
     coach?: DeckCoachResponse | null;
   }>
 > {
+  if (!isValidUuid(conversationId)) {
+    return [];
+  }
+
   const accessToken = await getAccessToken();
 
   if (!accessToken) {

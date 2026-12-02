@@ -45,35 +45,54 @@ export function detectHeuristicRoleSlugs(
   const desc = (card.desc || "").toLowerCase();
   const type = (card.type || "").toLowerCase();
   const atk = Number(card.atk ?? 0);
+  const isNormal =
+    type.includes("normal monster") || type === "normal tuner monster";
+
+  const isHandActivatedDisruption =
+    !isNormal &&
+    ((desc.includes("discard this card") ||
+      desc.includes("send this card from your hand") ||
+      desc.includes("from your hand (quick effect)") ||
+      desc.includes("from your hand, during") ||
+      (desc.includes("from your hand") && desc.includes("quick effect")) ||
+      (type.includes("trap") &&
+        desc.includes("activate this card from your hand"))) &&
+      (desc.includes("negate") ||
+        desc.includes("destroy") ||
+        desc.includes("banish") ||
+        desc.includes("draw") ||
+        desc.includes("opponent") ||
+        desc.includes("quick effect")));
+
+  if (isHandActivatedDisruption) {
+    roles.push("hand_trap");
+  }
 
   if (
-    desc.includes("search") ||
-    (desc.includes("add") && desc.includes("deck")) ||
-    (desc.includes("special summon") && desc.includes("deck"))
+    !isNormal &&
+    !isHandActivatedDisruption &&
+    (desc.includes("search") ||
+      (desc.includes("add") &&
+        desc.includes("from your deck") &&
+        desc.includes("to your hand")) ||
+      (desc.includes("special summon") && desc.includes("from your deck")) ||
+      (desc.includes("set 1") && desc.includes("from your deck")))
   ) {
     roles.push("starter");
   }
 
   if (
-    (desc.includes("special summon") &&
-      (desc.includes("hand") || desc.includes("gy") || desc.includes("graveyard"))) ||
-    desc.includes("send to") ||
-    desc.includes("mill") ||
-    (desc.includes("discard") && desc.includes("draw"))
+    !isNormal &&
+    !isHandActivatedDisruption &&
+    ((desc.includes("special summon") &&
+      (desc.includes("from your hand") ||
+        desc.includes("from your gy") ||
+        desc.includes("from your graveyard"))) ||
+      (desc.includes("send 1") && desc.includes("from your deck to the gy")) ||
+      desc.includes("mill") ||
+      (desc.includes("discard") && desc.includes("draw")))
   ) {
     roles.push("extender");
-  }
-
-  if (
-    ((desc.includes("negate") || desc.includes("destroy") || desc.includes("banish")) &&
-      (desc.includes("quick effect") ||
-        desc.includes("opponent") ||
-        desc.includes("either player's turn"))) ||
-    (desc.includes("hand") && desc.includes("quick effect")) ||
-    (type.includes("trap") &&
-      (desc.includes("negate") || desc.includes("when your opponent")))
-  ) {
-    roles.push("hand_trap");
   }
 
   if (

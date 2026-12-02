@@ -79,12 +79,12 @@ export async function readAdviceCache<T>(
   const { deckHash, queryHash } = splitCacheKey(cacheKey);
   const { data, error } = await supabase
     .from("deck_assistant_cache")
-    .select("result, created_at")
+    .select("suggestions, created_at")
     .eq("deck_hash", deckHash)
     .eq("query_hash", queryHash)
     .maybeSingle();
 
-  if (error || !data?.result) {
+  if (error || !data?.suggestions) {
     if (error) {
       console.warn("[strategist] cache read failed:", error.message);
     }
@@ -95,7 +95,7 @@ export async function readAdviceCache<T>(
   if (Number.isFinite(createdAt) && nowMs - createdAt > GROQ_CACHE_TTL_MS) {
     return null;
   }
-  return data.result as T;
+  return data.suggestions as T;
 }
 
 export async function writeAdviceCache<T>(
@@ -108,7 +108,7 @@ export async function writeAdviceCache<T>(
     {
       deck_hash: deckHash,
       query_hash: queryHash,
-      result: response as unknown as Record<string, unknown>,
+      suggestions: response as unknown as Record<string, unknown>,
       created_at: new Date().toISOString(),
     },
     { onConflict: "deck_hash,query_hash" },

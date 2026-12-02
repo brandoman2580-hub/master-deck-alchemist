@@ -264,11 +264,15 @@ export function CardSlideshow({ recommendations, onAddCard }: CardSlideshowProps
           </motion.div>
 
           {/* Card Name */}
-          <h3 className="text-white font-semibold text-lg">{currentRec.cardName}</h3>
+          <h3 className="font-heading text-white font-semibold text-lg">
+            {currentRec.cardName}
+          </h3>
 
           {/* Reasoning */}
           <div className="bg-white/5 rounded-lg p-3">
-            <p className="text-white/80 text-sm">{currentRec.reason}</p>
+            <p className="font-open-sans text-white/85 text-sm leading-relaxed [text-wrap:pretty]">
+              {currentRec.reason}
+            </p>
           </div>
 
           {/* Action Buttons */}

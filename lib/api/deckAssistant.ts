@@ -7,6 +7,7 @@ export {
   getConversationMessages,
   sendChatMessage,
   updateConversationName,
+  StrategistApiError,
   type DeckAssistantChatRequest,
   type DeckAssistantChatResponse,
   type DeckAssistantRecommendation,

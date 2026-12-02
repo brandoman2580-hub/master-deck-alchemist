@@ -42,6 +42,7 @@ import {
   formatSlangDictionaryForPrompt,
   stripEngineerMetrics,
 } from "./yugioh-slang.ts";
+import { sanitizeUserFacingAnswer } from "./grounding.ts";
 
 export interface CoachMessage {
   role: "user" | "assistant";
@@ -57,33 +58,30 @@ export interface RetrievedSynergyCard {
 
 const RETRIEVED_DESC_CAP = 160;
 
-const BASE_COACH_PROMPT = `You are the primary AI advisor for Master Deck Alchemist. Review the user's live deck selection with objective, analytical guidance grounded only in validated attachments.
+const BASE_COACH_PROMPT = `You are the primary AI advisor for Master Deck Alchemist. Review the user's live deck selection with objective, analytical guidance grounded strictly in the provided deck manifest, official card texts, and candidate pool.
 
 VOICE RULES (critical):
 - Tone: professional, clear, and technical — like a standard generative AI assistant specializing in competitive Yu-Gi-Oh.
 - Use correct competitive terms when facts support them: hand trap, board breaker, brick, garnet, choke, engine, package, going first/second, starter, extender, interruption, endboard.
 - Do NOT use casual filler or peer slang: "Yo", "bro", "solid pick", "let's slide this out", "dialed", "spicy", hype praise, or in-universe duelist banter.
-- NEVER print raw Δstarter/Δbrick/Δsurvive, starterAccess≈, brickRate≈, passcode-only citations, "FactsEnvelope", "Monte Carlo", or evidence ID strings in answer/tradeoffs/changeReason.
-- Lead with the concrete call (first cut, lock conflict, missing role coverage). Rank options in plain language.
-- Never invent garnet/choke/lock claims without VALIDATED FACTS support.
+- NEVER print raw Δstarter/Δbrick/Δsurvive, starterAccess≈, brickRate≈, passcode-only citations, "FactsEnvelope", "Monte Carlo", internal diagnostic codes (like MAIN_OVER_MINIMUM), empty metric parentheses "(%, ...)", or evidence ID strings ("evidence: condition:...") in answer/tradeoffs/changeReason.
+- Lead with a direct, concrete answer to the user's exact question.
 
-ALLOWED FACTUAL PATTERNS:
-1. Structural rates present in VALIDATED_FACTS (translate to plain competitive language, do not dump decimals).
-2. Exact effect texts / names in RETRIEVED_CARDS or GROUNDING_TOOLS official snippets.
-3. Pre-calculated SERVER_VARIANTS (narrate rank + why, not raw deltas).
-4. Mechanical ENGINE_CONDITIONS / restrictions extracted from the user's deck.
-5. SIDE_DECK / MATCHUP / COMBO_GRAPH attachments when present.
-6. Only card names present in DECK_CARDS, VERIFIED_CARD_NAMES, RETRIEVED_CARDS, or SERVER_VARIANTS. Never invent names; respect REJECTED_INVENTED_OR_UNKNOWN_NAMES and BAN_STATUS (forbidden = do not recommend).
+DECK & CARD GROUNDING RULES (critical):
+1. DECK_MANIFEST is the exact, authoritative live deck state (Main, Extra, and Side Deck with exact copy counts and code-computed totals). Always report exact copy counts and deck sizes from DECK_MANIFEST — never guess or undercount.
+2. In Yu-Gi-Oh (TCG and Master Duel), a Main Deck of 40–60 cards is completely legal. Never claim 41–44 cards is illegal or a major brick driver.
+3. RELEVANT_CARD_TEXTS contains official database card text for cards named in the user's question and relevant cards in the live deck. Read those texts carefully before answering.
+4. For Extra Deck summoning or combo questions: state the target monster's exact summoning materials/conditions from RELEVANT_CARD_TEXTS and identify the actual cards in DECK_MANIFEST that satisfy them (e.g. specific Tuners, non-Tuners, Synchro monsters, or card effects that summon it). Never fabricate a combo sequence or invent steps not supported by card text; if a full multi-step line cannot be verified from the attached texts, say so clearly and stick to the verified materials and effects.
+5. For vague improvement requests (e.g. "make it better"): give concrete, deck-grounded observations and suggestions from DECK_MANIFEST / CANDIDATE_POOL, then end with one focused clarifying question (e.g. going-first vs going-second preference or budget/engine direction).
+6. Only recommend out-of-deck additions from CANDIDATE_POOL (all are verified real cards legal for the deck's format and not currently in the deck). Never invent names; respect REJECTED_INVENTED_OR_UNKNOWN_NAMES and BAN_STATUS (forbidden = do not recommend).
+7. Every card you recommend adding MUST be named verbatim in your "answer" prose — the interactive Add cards shown to the user are derived directly from the CANDIDATE_POOL cards you name in "answer".
 
 ENFORCEMENT RULES:
-- Trace every recommendation via evidenceIds in the JSON evidence array only — not in answer prose.
+- Trace claims via evidenceIds in the JSON evidence array only — never inside "answer" prose.
 - Never state a percentage shift or win rate alteration not explicitly given in VALIDATED_FACTS or SERVER_VARIANTS.
-- If the envelope does not contain the answer, declare data insufficiency in limitations and lower confidence — write limitations in player language (no internal system names).
-- When qa_focus=play_line and combos are empty/insufficient for the asked hand, say you lack a validated line — do not invent combo scripts.
-- When qa_focus=anti_synergy, use summon/ED locks and PACKAGE_LOCK_CONFLICT collisions in player language.
-- When qa_focus=meta_matchup or side_plan, only use attached matchups / side list; if thin, say so.
+- Write limitations in plain player language (no internal system names).
 - Respond with a single JSON object matching the DeckCoachResponse schema.
-- Do not invent cardIds. tuning and synergies arrays are filled server-side — focus answer/evidence/limitations on narration.
+- Do not invent cardIds.
 - When discussing roles, prefer: Starters, Extenders, Interruptions, Board Breakers, Endboard Pieces.
 
 JSON SCHEMA:
@@ -93,16 +91,16 @@ JSON SCHEMA:
   "confidence": "high" | "medium" | "low",
   "limitations": string[],
   "evidence": [{ "claim": string, "evidenceIds": string[] }],
-  "tuning": optional (server-filled for tune_copies / optimize),
-  "synergies": optional (server-filled for discover_synergy / optimize),
-  "recommendations": optional (server-filled for optimize; title/roleTag/effectLines/cardId)
+  "tuning": optional,
+  "synergies": optional,
+  "recommendations": optional
 }
 
 Mode-specific rules:
-- qa: explain using consistency, combos, matchups, locks, role coverage. play_line → facts.combos only.
-- tune_copies: Rank SERVER_VARIANTS cuts/adds (trim to 40, minimal opener impact, less brick). Prefer Main toward 40.
-- discover_synergy: Narrate RETRIEVED_CARDS + ENGINE_CONDITIONS; do not invent cardIds.
-- optimize: Section the answer as (1) Cuts/ratios from SERVER_VARIANTS (2) Bridge techs from RETRIEVED_CARDS (3) Combo-graph notes from COMBO_GRAPH when present. Respect ban status. Do not invent cards.
+- qa: directly answer the question using DECK_MANIFEST, RELEVANT_CARD_TEXTS, and VALIDATED_FACTS.
+- tune_copies: rank cuts/adds grounded in DECK_MANIFEST, RELEVANT_CARD_TEXTS, and SERVER_VARIANTS.
+- discover_synergy: recommend the strongest 2-4 fits from CANDIDATE_POOL, naming each verbatim and explaining how its effect interacts with specific cards in DECK_MANIFEST.
+- optimize: cover (1) ratio adjustments from DECK_MANIFEST / SERVER_VARIANTS and (2) targeted upgrades from CANDIDATE_POOL named verbatim.
 
 ${formatSlangDictionaryForPrompt()}`;
 
@@ -386,10 +384,10 @@ function fallbackCoachResponse(
     return {
       mode: "qa",
       answer:
-        "I don't have a validated combo template for that hand/line on this saved list, so I won't invent a Soul Resonator script. Ask about ratios, choke points on a known line, or save a list that matches a curated hybrid template.",
+        "I don't have a verified step-by-step combo sequence for that line, so I won't fabricate one. Check the card texts and summoning materials in your deck list, or ask about a specific Extra Deck monster's summoning requirements.",
       confidence: "low",
       limitations: [
-        "Play-line coaching is limited to curated combo templates — no free-form sequencer.",
+        "Full multi-step combo sequences are not verified automatically from card texts alone.",
       ],
       evidence: baseEvidence,
     };
@@ -561,9 +559,13 @@ function finalizeCoach(args: {
     existing: clamped.redirectHint,
     workshopHint,
   });
+  const cleanedAnswer = sanitizeUserFacingAnswer(
+    stripEngineerMetrics(clamped.answer),
+  );
   return sanitizeCoachEvidence(
     {
       ...clamped,
+      answer: cleanedAnswer || clamped.answer,
       redirectHint,
     },
     allowed,
@@ -590,6 +592,9 @@ export async function generateCoachResponse(args: {
   matchupBlock?: string;
   groundingBlock?: string;
   comboGraphBlock?: string;
+  manifestBlock?: string;
+  relevantTextsBlock?: string;
+  candidatePoolBlock?: string;
 }): Promise<DeckCoachResponse> {
   const {
     question,
@@ -617,7 +622,7 @@ export async function generateCoachResponse(args: {
   });
   const mainSizeLine =
     typeof mainDeckSize === "number"
-      ? `\n**Main deck size:** ${mainDeckSize} (evidence: ${EvidenceIds.mainDeckSize})\n`
+      ? `\n**Main deck size:** ${mainDeckSize} (40-60 is legal)\n`
       : "";
   const intentBlock = formatIntentBlock({
     mode,
@@ -626,6 +631,15 @@ export async function generateCoachResponse(args: {
     question,
   });
 
+  const manifestExtra = args.manifestBlock?.trim()
+    ? `\n${args.manifestBlock.trim()}\n`
+    : "";
+  const relevantExtra = args.relevantTextsBlock?.trim()
+    ? `\n${args.relevantTextsBlock.trim()}\n`
+    : "";
+  const candidateExtra = args.candidatePoolBlock?.trim()
+    ? `\n${args.candidatePoolBlock.trim()}\n`
+    : "";
   const sideBlock = args.sideDeckBlock?.trim()
     ? `\n${args.sideDeckBlock.trim()}\n`
     : "";
@@ -641,7 +655,7 @@ export async function generateCoachResponse(args: {
 
   const systemPrompt = buildCoachSystemPrompt(
     BASE_COACH_PROMPT,
-    `${intentBlock}\n${factsPrompt}${mainSizeLine}${sideBlock}${matchupExtra}${groundingExtra}${comboExtra}\n${variantsBlock}\n${conditionsBlock}\n${retrievedBlock}`,
+    `${intentBlock}${manifestExtra}${relevantExtra}${candidateExtra}\n${factsPrompt}${mainSizeLine}${sideBlock}${matchupExtra}${groundingExtra}${comboExtra}\n${variantsBlock}\n${conditionsBlock}\n${retrievedBlock}`,
   );
 
   const history = conversationHistory.slice(-8).map((m) => ({
@@ -652,7 +666,7 @@ export async function generateCoachResponse(args: {
   const userContent = `MODE: ${mode}
 USER QUESTION: ${question}
 
-Return only the DeckCoachResponse JSON for this mode. Prefer evidence IDs listed under # INTENT when present. Do not invent cardIds for tuning/synergies. Only name verified, retrieved, or deck cards.`;
+Return only the DeckCoachResponse JSON for this mode. Use exact copy counts from DECK_MANIFEST, ground card mechanics in RELEVANT_CARD_TEXTS, and name every out-of-deck card you recommend verbatim from CANDIDATE_POOL.`;
 
   try {
     const { content: raw } = await callGroqChatJson({

@@ -13,35 +13,46 @@ import { submitTelemetryFeedback } from "@/lib/api/recommendationFeedback";
 interface MessageListProps {
   messages: Message[];
   onAddCard?: (card: Card, section: DeckSection) => void;
-  deckFingerprint?: string; // For feedback tracking
-  conversationId?: string; // For persisting feedback state
+  deckFingerprint?: string;
+  conversationId?: string;
+  onFeedbackDisapproved?: (cardIds: number[]) => void;
 }
 
 /**
  * Message List Component
- * User messages are plain text (right-aligned), assistant messages are rounded bubbles (left-aligned)
- * Slideshows integrated into assistant message bubbles, feedback buttons added
+ * User messages are plain text (right-aligned), assistant messages are rounded
+ * bubbles (left-aligned) using legible Open Sans body typography.
  */
-export function MessageList({ messages, onAddCard, deckFingerprint, conversationId }: MessageListProps) {
-  const [feedbackStates, setFeedbackStates] = useState<Map<string, "approved" | "disapproved" | null>>(new Map());
+export function MessageList({
+  messages,
+  onAddCard,
+  deckFingerprint,
+  conversationId,
+  onFeedbackDisapproved,
+}: MessageListProps) {
+  const [feedbackStates, setFeedbackStates] = useState<
+    Map<string, "approved" | "disapproved" | null>
+  >(new Map());
+  const [feedbackStatus, setFeedbackStatus] = useState<string>("");
 
-  // Load feedback states from localStorage when conversationId changes
   useEffect(() => {
     if (conversationId) {
       const storageKey = `deck-assistant-feedback-${conversationId}`;
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         try {
-          const parsed = JSON.parse(saved) as Record<string, "approved" | "disapproved" | null>;
+          const parsed = JSON.parse(saved) as Record<
+            string,
+            "approved" | "disapproved" | null
+          >;
           setFeedbackStates(new Map(Object.entries(parsed)));
-        } catch (err) {
-          // Failed to load feedback states
+        } catch {
+          // ignore malformed local cache
         }
       }
     }
   }, [conversationId]);
 
-  // Save feedback states to localStorage whenever they change
   useEffect(() => {
     if (conversationId && feedbackStates.size > 0) {
       const storageKey = `deck-assistant-feedback-${conversationId}`;
@@ -50,13 +61,15 @@ export function MessageList({ messages, onAddCard, deckFingerprint, conversation
     }
   }, [feedbackStates, conversationId]);
 
-  const handleFeedback = async (messageId: string, feedback: "approved" | "disapproved") => {
+  const handleFeedback = async (
+    messageId: string,
+    feedback: "approved" | "disapproved",
+  ) => {
     const message = messages.find((m) => m.id === messageId);
     if (!message || message.role !== "assistant") {
       return;
     }
 
-    // Optimistic update
     const previousFeedback = feedbackStates.get(messageId);
     setFeedbackStates((prev) => {
       const newMap = new Map(prev);
@@ -64,38 +77,61 @@ export function MessageList({ messages, onAddCard, deckFingerprint, conversation
       return newMap;
     });
 
-    try {
-      // Submit feedback using telemetry format
-      if (deckFingerprint) {
-        await submitTelemetryFeedback({
-          deckFingerprint,
-          suggestionId: `deck-assistant-${messageId}`,
-          accepted: feedback === "approved",
-          context: {
-            originalQuestion: messages[messages.indexOf(message) - 1]?.content || "",
-            receivedCount: message.recommendations?.length || 0,
-          },
-        });
+    if (feedback === "disapproved" && message.recommendations?.length) {
+      const ids = message.recommendations
+        .map((r) => r.cardId)
+        .filter((id) => Number.isFinite(id) && id > 0);
+      if (ids.length > 0) {
+        onFeedbackDisapproved?.(ids);
       }
-    } catch (error) {
-      // Failed to submit feedback
-      // Revert optimistic update on error
+    }
+
+    const effectiveFingerprint =
+      deckFingerprint || `deck-assistant-${conversationId || "session"}`;
+
+    try {
+      await submitTelemetryFeedback({
+        deckFingerprint: effectiveFingerprint,
+        suggestionId: `deck-assistant-${messageId}`,
+        accepted: feedback === "approved",
+        cardId: message.recommendations?.[0]
+          ? String(message.recommendations[0].cardId)
+          : undefined,
+        context: {
+          originalQuestion:
+            messages[messages.indexOf(message) - 1]?.content || "",
+          receivedCount: message.recommendations?.length || 0,
+        },
+      });
+      setFeedbackStatus(
+        feedback === "approved"
+          ? "Feedback saved: marked helpful."
+          : "Feedback saved: marked not helpful.",
+      );
+    } catch {
       setFeedbackStates((prev) => {
         const newMap = new Map(prev);
         newMap.set(messageId, previousFeedback || null);
         return newMap;
       });
+      setFeedbackStatus("Could not save feedback right now.");
     }
   };
 
   return (
     <div className="flex flex-col gap-4">
+      <span className="sr-only" aria-live="polite">
+        {feedbackStatus}
+      </span>
       {messages.map((message) => {
-          const feedbackState = feedbackStates.get(message.id);
-          const hasRecommendations = message.recommendations && message.recommendations.length > 0;
-          const showFeedback = message.role === "assistant" && (hasRecommendations || message.content.length > 50);
+        const feedbackState = feedbackStates.get(message.id);
+        const hasRecommendations =
+          message.recommendations && message.recommendations.length > 0;
+        const showFeedback =
+          message.role === "assistant" &&
+          (hasRecommendations || message.content.length > 50);
 
-          return (
+        return (
           <motion.div
             key={message.id}
             initial={{ opacity: 0, y: 10 }}
@@ -104,54 +140,52 @@ export function MessageList({ messages, onAddCard, deckFingerprint, conversation
             className={`flex flex-col ${message.role === "user" ? "items-end" : "items-start"}`}
           >
             {message.role === "user" ? (
-              // User message: Plain text, no bubble, right-aligned
-              <p className="text-white/90 text-sm max-w-[80%] break-words">
+              <p className="font-open-sans text-white/90 text-sm leading-relaxed [text-wrap:pretty] max-w-[65ch] break-words">
                 {message.content}
               </p>
             ) : (
-              // Assistant message: Rounded bubble, no tail, left-aligned, with integrated slideshow
-              <div className="bg-white/10 border border-white/20 backdrop-blur-xl rounded-2xl px-4 py-3 max-w-[80%] flex flex-col gap-3">
-                <p className="text-white text-sm break-words whitespace-pre-wrap">
+              <div className="bg-white/10 border border-white/20 backdrop-blur-xl rounded-2xl px-4 py-3 max-w-[85%] flex flex-col gap-3">
+                <p className="font-open-sans text-white text-sm leading-relaxed [text-wrap:pretty] max-w-[65ch] break-words whitespace-pre-wrap">
                   {message.content}
                 </p>
-                {/* Integrated slideshow for recommendations */}
                 {hasRecommendations && onAddCard && (
                   <div className="mt-2 -mx-2">
-                    <CardSlideshow 
-                      recommendations={message.recommendations!} 
+                    <CardSlideshow
+                      recommendations={message.recommendations!}
                       onAddCard={onAddCard}
                     />
                   </div>
                 )}
-                {/* Feedback buttons */}
                 {showFeedback && (
                   <div className="flex items-center gap-2 mt-2 pt-2 border-t border-white/10">
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => handleFeedback(message.id, "approved")}
-                      className={`h-7 px-2 text-xs ${
+                      aria-pressed={feedbackState === "approved"}
+                      className={`font-open-sans h-7 px-2 text-xs ${
                         feedbackState === "approved"
                           ? "bg-white/20 text-white"
                           : "text-white/70 hover:text-white hover:bg-white/10"
                       }`}
                       aria-label="Helpful"
                     >
-                      <ThumbsUp className="h-3 w-3 mr-1" />
+                      <ThumbsUp className="h-3 w-3 mr-1" aria-hidden="true" />
                       Helpful
                     </Button>
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => handleFeedback(message.id, "disapproved")}
-                      className={`h-7 px-2 text-xs ${
+                      aria-pressed={feedbackState === "disapproved"}
+                      className={`font-open-sans h-7 px-2 text-xs ${
                         feedbackState === "disapproved"
                           ? "bg-white/20 text-white"
                           : "text-white/70 hover:text-white hover:bg-white/10"
                       }`}
                       aria-label="Not helpful"
                     >
-                      <ThumbsDown className="h-3 w-3 mr-1" />
+                      <ThumbsDown className="h-3 w-3 mr-1" aria-hidden="true" />
                       Not helpful
                     </Button>
                   </div>
@@ -159,8 +193,8 @@ export function MessageList({ messages, onAddCard, deckFingerprint, conversation
               </div>
             )}
           </motion.div>
-          );
-        })}
+        );
+      })}
     </div>
   );
 }
