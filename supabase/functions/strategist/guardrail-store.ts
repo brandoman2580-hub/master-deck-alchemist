@@ -62,6 +62,51 @@ async function countRecentUncachedCalls(
   return count ?? 0;
 }
 
+export interface EdgeBudgetStatus {
+  remainingBudget: number;
+  limit: number;
+  resetAtIso: string | null;
+}
+
+export async function getEdgeBudgetStatus(
+  supabase: SupabaseClient,
+  userId: string,
+  nowMs: number,
+): Promise<EdgeBudgetStatus> {
+  const sinceIso = new Date(nowMs - GROQ_CACHE_TTL_MS).toISOString();
+  const { data, error } = await supabase
+    .from("strategist_call_log")
+    .select("created_at")
+    .eq("user_id", userId)
+    .gte("created_at", sinceIso)
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    console.warn("[strategist] budget status failed:", error.message);
+    return {
+      remainingBudget: GROQ_UNCACHED_CALL_LIMIT,
+      limit: GROQ_UNCACHED_CALL_LIMIT,
+      resetAtIso: null,
+    };
+  }
+
+  const rows = data ?? [];
+  const used = rows.length;
+  const remainingBudget = Math.max(0, GROQ_UNCACHED_CALL_LIMIT - used);
+  let resetAtIso: string | null = null;
+  if (remainingBudget === 0 && rows.length > 0) {
+    const oldestMs = Date.parse(String(rows[0].created_at));
+    if (Number.isFinite(oldestMs)) {
+      resetAtIso = new Date(oldestMs + GROQ_CACHE_TTL_MS).toISOString();
+    }
+  }
+  return {
+    remainingBudget,
+    limit: GROQ_UNCACHED_CALL_LIMIT,
+    resetAtIso,
+  };
+}
+
 export async function remainingUncachedBudgetDb(
   supabase: SupabaseClient,
   userId: string,

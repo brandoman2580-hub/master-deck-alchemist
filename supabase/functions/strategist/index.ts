@@ -5,6 +5,7 @@
 
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { corsHeaders } from "../_shared/cors.ts";
+import { GroqRateLimitError } from "../_shared/groq-client.ts";
 import { resolveGroqModel } from "../_shared/groq-model.ts";
 import { getOrComputeDeckEmbedding } from "./deck-embedder.ts";
 import { analyzeDeck } from "./deck-analyzer.ts";
@@ -42,6 +43,7 @@ import {
 import {
   commitUncachedEdgeCall,
   evaluateEdgeStrategistCall,
+  getEdgeBudgetStatus,
 } from "./guardrail-store.ts";
 import {
   classifyIntentHeuristic,
@@ -49,7 +51,6 @@ import {
   resolveAssistantMode,
   resolveCardEntitiesFromNames,
 } from "./mode-router.ts";
-import { classifyIntent } from "./intent-classifier.ts";
 import {
   computeCopyVariants,
   formatVariantsForPrompt,
@@ -186,12 +187,33 @@ Deno.serve(async (req) => {
       question,
       conversation_id,
       mode: rawMode,
+      trigger: rawTrigger,
       format: rawFormat,
       test_hand,
       hand_card_ids,
       prior_recommended_card_ids,
       rejected_card_ids,
     } = body;
+
+    // Lightweight mount-time budget check — zero Groq calls, no deck required
+    if (action === "budget_status") {
+      const status = await getEdgeBudgetStatus(
+        serviceSupabase,
+        user.id,
+        Date.now(),
+      );
+      return new Response(
+        JSON.stringify({
+          remaining_budget: status.remainingBudget,
+          limit: status.limit,
+          reset_at_iso: status.resetAtIso,
+        }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
+      );
+    }
 
     const userQuery = (question ?? user_query ?? "").toString();
 
@@ -429,6 +451,21 @@ Deno.serve(async (req) => {
               .filter((n: number) => Number.isFinite(n) && n > 0)
           : [];
 
+        const triggerModeMap: Record<string, AssistantMode> = {
+          tune_ratios: "tune_copies",
+          find_hand_traps: "discover_synergy",
+          suggest_cuts: "tune_copies",
+          custom_query: "auto",
+        };
+        const resolvedRequestMode: AssistantMode =
+          (rawMode && rawMode !== "auto"
+            ? (rawMode as AssistantMode)
+            : undefined) ??
+          (typeof rawTrigger === "string" && rawTrigger in triggerModeMap
+            ? triggerModeMap[rawTrigger]
+            : undefined) ??
+          "auto";
+
         return await handleChatRequest({
           userQuery: userQuery.trim(),
           deckId: actualDeckId,
@@ -436,7 +473,7 @@ Deno.serve(async (req) => {
           deck: deckData,
           allCards: cards || [],
           conversationId: conversation_id,
-          mode: (rawMode as AssistantMode | undefined) ?? "auto",
+          mode: resolvedRequestMode,
           format: engineFormat,
           handCardIds: handIds,
           priorRecommendedCardIds: priorRecIds,
@@ -689,28 +726,22 @@ async function handleChatRequest(args: {
       { userId, cacheKey, nowMs },
     );
     if (!guard.allowed) {
+      const budgetStatus = await getEdgeBudgetStatus(
+        serviceSupabase,
+        userId,
+        nowMs,
+      );
       return jsonError(429, {
+        status: "rate_limited",
+        lock_scope: "daily_cap",
         error: guard.message || GROQ_RESUME_LATER_MESSAGE,
         code: "budget_exhausted",
         message: guard.message || GROQ_RESUME_LATER_MESSAGE,
         remaining_budget: 0,
+        reset_at_iso: budgetStatus.resetAtIso,
+        available_at_iso: budgetStatus.resetAtIso,
         cache_hit: false,
       });
-    }
-    if (guard.cacheHit) {
-      const { conversation_id: _cachedConvId, ...cachedPayload } = guard.response;
-      return new Response(
-        JSON.stringify({
-          ...cachedPayload,
-          ...(conversationId ? { conversation_id: conversationId } : {}),
-          cache_hit: true,
-          remaining_budget: guard.remainingBudget,
-        }),
-        {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        },
-      );
     }
 
     const deckSnapshot = {
@@ -736,6 +767,70 @@ async function handleChatRequest(args: {
 
     const actualConversationId = conversationId || convId;
     const isNewConversation = !conversationId;
+
+    if (guard.cacheHit) {
+      const { conversation_id: _cachedConvId, ...cachedPayload } = guard.response;
+      const cachedAnswer = String(
+        cachedPayload.answer || cachedPayload.text || "",
+      );
+      const cachedRecs = Array.isArray(cachedPayload.recommendations)
+        ? cachedPayload.recommendations
+        : null;
+
+      try {
+        const { data: userSeqData } = await supabase.rpc(
+          "get_next_message_sequence",
+          { p_conversation_id: actualConversationId },
+        );
+        await supabase.from("chatbot_messages").insert({
+          conversation_id: actualConversationId,
+          role: "user",
+          content: userQuery,
+          sequence_number: userSeqData || 0,
+        });
+        if (isNewConversation) {
+          const truncatedName =
+            userQuery.length > 50
+              ? userQuery.substring(0, 47) + "..."
+              : userQuery;
+          await supabase
+            .from("chatbot_conversations")
+            .update({ name: truncatedName })
+            .eq("id", actualConversationId);
+        }
+        const { data: assistantSeqData } = await supabase.rpc(
+          "get_next_message_sequence",
+          { p_conversation_id: actualConversationId },
+        );
+        await supabase.from("chatbot_messages").insert({
+          conversation_id: actualConversationId,
+          role: "assistant",
+          content: cachedAnswer,
+          sequence_number: assistantSeqData || 0,
+          recommendations: cachedRecs,
+          retrieval_metadata: {
+            cache_hit: true,
+            cache_key: cacheKey,
+            query_intent: queryIntent,
+          },
+        });
+      } catch (persistErr) {
+        console.warn("[strategist] cache-hit message persist failed:", persistErr);
+      }
+
+      return new Response(
+        JSON.stringify({
+          ...cachedPayload,
+          conversation_id: actualConversationId,
+          cache_hit: true,
+          remaining_budget: guard.remainingBudget,
+        }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
+      );
+    }
 
     const { data: messages } = await supabase
       .from("chatbot_messages")
@@ -764,15 +859,12 @@ async function handleChatRequest(args: {
       );
     }
 
-    // Auto → Groq NLP classifier (heuristic fallback). Explicit modes skip NLP OOB,
-    // but domain gate always runs so weather/off-topic never hits Groq.
+    // Deterministic routing (0 extra LLM calls — exactly 1 Groq call per turn).
+    // Explicit pill modes bypass auto-heuristic OOB, while domain gate always
+    // blocks clearly off-domain prompts before synthesis.
     let intent: IntentClassification | null = null;
     if (!mode || mode === "auto") {
-      intent = await classifyIntent({
-        question: userQuery,
-        apiKey: groqApiKey,
-        modelName,
-      });
+      intent = classifyIntentHeuristic(userQuery);
     }
     const domainOob = classifyOutOfBoundsHeuristic(userQuery);
     if (domainOob.isOutOfBounds && domainOob.reason === "off_domain") {
@@ -1267,6 +1359,19 @@ async function handleChatRequest(args: {
       },
     );
   } catch (error) {
+    if (error instanceof GroqRateLimitError) {
+      return jsonError(429, {
+        status: "rate_limited",
+        code: "groq_rate_limited",
+        lock_scope: error.lockScope,
+        retry_after_seconds: error.retryAfterSeconds,
+        available_at_iso: error.availableAtIso,
+        remaining_requests: error.remainingRequests,
+        error: error.message,
+        message: error.message,
+        cache_hit: false,
+      });
+    }
     console.error("Chat request error:", error);
     return new Response(
       JSON.stringify({

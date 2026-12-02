@@ -1,37 +1,143 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  getStrategistBudgetStatus,
   sendChatMessage,
   StrategistApiError,
+  type AssistantMode,
   type DeckAssistantChatResponse,
+  type StrategistLockScope,
+  type StrategistTrigger,
 } from "@/lib/api/deckAssistant";
 import { buildLiveDeckSnapshot } from "@/lib/engine/deck-snapshot";
 import { isValidUuid } from "@/lib/utils/uuid";
+import { useLiveDeckStore } from "@/store/liveDeckStore";
 import type { DeckMode, DeckType } from "@/types/types";
 import type { Message } from "@/components/deck-assistant/chat-interface-types";
 
 export const STRATEGIST_PROMPT_BUDGET = 5;
+export const STRATEGIST_BUDGET_STORAGE_KEY = "mda_strategist_budget_state";
+export const STRATEGIST_COOLDOWN_STORAGE_KEY = "mda_strategist_cooldown_until";
+
+export interface SendMessageOptions {
+  mode?: AssistantMode;
+  trigger?: StrategistTrigger;
+}
 
 interface UseDeckAssistantChatOptions {
   currentDeck: DeckType;
   deckFormat: DeckMode;
   conversationId: string | undefined;
+  isAuthenticated?: boolean;
+  savedDeckIds?: string[];
   priorRecommendedCardIds?: number[];
   rejectedCardIds?: number[];
   onConversationChange?: (conversationId: string | undefined) => void;
   onRecommendedCardIds?: (cardIds: number[]) => void;
-  saveDeck: () => Promise<void>;
+  saveDeck: () => Promise<string | null | void>;
+}
+
+interface StoredBudgetState {
+  remainingBudget: number;
+  resetAtIso: string | null;
+  refusedLocked?: boolean;
+}
+
+interface StoredCooldownState {
+  availableAtIso: string;
+  lockScope: StrategistLockScope;
+  message: string;
+}
+
+function readStoredBudget(): StoredBudgetState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(STRATEGIST_BUDGET_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredBudgetState>;
+    if (typeof parsed.remainingBudget !== "number") return null;
+    if (
+      parsed.resetAtIso &&
+      Number.isFinite(Date.parse(parsed.resetAtIso)) &&
+      Date.now() >= Date.parse(parsed.resetAtIso)
+    ) {
+      localStorage.removeItem(STRATEGIST_BUDGET_STORAGE_KEY);
+      return null;
+    }
+    return {
+      remainingBudget: Math.max(0, Math.min(STRATEGIST_PROMPT_BUDGET, parsed.remainingBudget)),
+      resetAtIso: typeof parsed.resetAtIso === "string" ? parsed.resetAtIso : null,
+      refusedLocked: Boolean(parsed.refusedLocked),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredBudget(state: StoredBudgetState): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STRATEGIST_BUDGET_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readStoredCooldown(): StoredCooldownState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(STRATEGIST_COOLDOWN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredCooldownState>;
+    if (
+      typeof parsed.availableAtIso !== "string" ||
+      !Number.isFinite(Date.parse(parsed.availableAtIso)) ||
+      Date.now() >= Date.parse(parsed.availableAtIso)
+    ) {
+      localStorage.removeItem(STRATEGIST_COOLDOWN_STORAGE_KEY);
+      return null;
+    }
+    return {
+      availableAtIso: parsed.availableAtIso,
+      lockScope: parsed.lockScope === "daily_cap" ? "daily_cap" : "cooldown",
+      message:
+        typeof parsed.message === "string" && parsed.message
+          ? parsed.message
+          : "Strategist is temporarily rate-limited. Try again shortly.",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredCooldown(state: StoredCooldownState | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!state) {
+      localStorage.removeItem(STRATEGIST_COOLDOWN_STORAGE_KEY);
+    } else {
+      localStorage.setItem(STRATEGIST_COOLDOWN_STORAGE_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 /**
  * Strategist chat hook for the Card Library Assistant panel (`deck-assistant`).
- * Sends the live Workshop deck snapshot every turn, tracks the 5-call uncached
- * budget (locking on exhaustion), and forwards prior/rejected card IDs so the
- * candidate pool varies across turns.
+ * - Sends the live Workshop deck snapshot every turn with explicit pill mode/trigger.
+ * - Checks server-side remaining budget on mount so quota persists across reloads.
+ * - At 0/5 remaining, keeps the composer open for cached repeats and locks only
+ *   when an uncached call is refused (429 `budget_exhausted`) or when Groq returns
+ *   a 429 cooldown/daily cap (`groq_rate_limited`), never retrying HTTP 429.
+ * - Resolves unsaved decks using the saved deck ID returned by `saveDeck()` (or the
+ *   live store) rather than a stale render closure.
  */
 export function useDeckAssistantChat({
   currentDeck,
   deckFormat,
   conversationId,
+  isAuthenticated = true,
+  savedDeckIds,
   priorRecommendedCardIds = [],
   rejectedCardIds = [],
   onConversationChange,
@@ -43,13 +149,112 @@ export function useDeckAssistantChat({
   const [remainingBudget, setRemainingBudget] = useState<number>(
     STRATEGIST_PROMPT_BUDGET,
   );
+  const [resetAtIso, setResetAtIso] = useState<string | null>(null);
   const [isBudgetLocked, setIsBudgetLocked] = useState(false);
+  const [lockScope, setLockScope] = useState<StrategistLockScope | null>(null);
+  const [cooldownUntilIso, setCooldownUntilIso] = useState<string | null>(null);
+  const [cooldownMessage, setCooldownMessage] = useState<string | null>(null);
+  const [cooldownSecondsLeft, setCooldownSecondsLeft] = useState<number>(0);
   const [lastCacheHit, setLastCacheHit] = useState(false);
+
+  // Hydrate persisted quota/cooldown on mount and sync with server-side budget_status
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setRemainingBudget(STRATEGIST_PROMPT_BUDGET);
+      setIsBudgetLocked(false);
+      setResetAtIso(null);
+      setCooldownUntilIso(null);
+      setCooldownMessage(null);
+      setCooldownSecondsLeft(0);
+      setLockScope(null);
+      return;
+    }
+
+    const storedBudget = readStoredBudget();
+    if (storedBudget) {
+      setRemainingBudget(storedBudget.remainingBudget);
+      setResetAtIso(storedBudget.resetAtIso);
+      if (storedBudget.remainingBudget === 0 && storedBudget.refusedLocked) {
+        setIsBudgetLocked(true);
+        setLockScope("daily_cap");
+      }
+    }
+
+    const storedCooldown = readStoredCooldown();
+    if (storedCooldown) {
+      setCooldownUntilIso(storedCooldown.availableAtIso);
+      setLockScope(storedCooldown.lockScope);
+      setCooldownMessage(storedCooldown.message);
+      setCooldownSecondsLeft(
+        Math.max(1, Math.ceil((Date.parse(storedCooldown.availableAtIso) - Date.now()) / 1000)),
+      );
+    }
+
+    let cancelled = false;
+    getStrategistBudgetStatus()
+      .then((status) => {
+        if (cancelled || !status) return;
+        setRemainingBudget(status.remainingBudget);
+        setResetAtIso(status.resetAtIso);
+        const keepRefusedLock =
+          status.remainingBudget === 0 && Boolean(readStoredBudget()?.refusedLocked);
+        setIsBudgetLocked(keepRefusedLock);
+        writeStoredBudget({
+          remainingBudget: status.remainingBudget,
+          resetAtIso: status.resetAtIso,
+          refusedLocked: keepRefusedLock,
+        });
+      })
+      .catch(() => {
+        // Keep stored/default budget on transient network failure
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
+
+  // Live countdown ticker for upstream Groq cooldown/daily_cap
+  useEffect(() => {
+    if (!cooldownUntilIso) {
+      setCooldownSecondsLeft(0);
+      return;
+    }
+    const targetMs = Date.parse(cooldownUntilIso);
+    if (!Number.isFinite(targetMs)) {
+      setCooldownUntilIso(null);
+      setCooldownSecondsLeft(0);
+      return;
+    }
+
+    const tick = () => {
+      const diff = Math.ceil((targetMs - Date.now()) / 1000);
+      if (diff <= 0) {
+        setCooldownUntilIso(null);
+        setCooldownMessage(null);
+        setCooldownSecondsLeft(0);
+        writeStoredCooldown(null);
+        if (!isBudgetLocked) {
+          setLockScope(null);
+        }
+      } else {
+        setCooldownSecondsLeft(diff);
+      }
+    };
+
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [cooldownUntilIso, isBudgetLocked]);
+
+  const isCooldownLocked = cooldownSecondsLeft > 0;
+  const isInputLocked = isBudgetLocked || isCooldownLocked;
 
   const sendMessageWithRetry = async (
     deckId: string,
     userQuery: string,
     convId: string | undefined,
+    options: SendMessageOptions | undefined,
     retries = 3,
   ): Promise<DeckAssistantChatResponse> => {
     let lastError: Error | null = null;
@@ -63,6 +268,8 @@ export function useDeckAssistantChat({
           deckId,
           userQuery,
           conversationId: convId,
+          mode: options?.mode ?? "auto",
+          trigger: options?.trigger ?? "custom_query",
           format,
           deckSnapshot,
           priorRecommendedCardIds,
@@ -78,7 +285,8 @@ export function useDeckAssistantChat({
             err.status === 403 ||
             err.status === 404 ||
             err.status === 429 ||
-            err.code === "budget_exhausted")
+            err.code === "budget_exhausted" ||
+            err.code === "groq_rate_limited")
         ) {
           throw err;
         }
@@ -107,8 +315,9 @@ export function useDeckAssistantChat({
   const sendMessage = async (
     userQuery: string,
     setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
+    options?: SendMessageOptions,
   ): Promise<void> => {
-    if (isBudgetLocked) {
+    if (isInputLocked) {
       return;
     }
 
@@ -117,13 +326,27 @@ export function useDeckAssistantChat({
 
     try {
       let deckId = currentDeck.id || "";
-      if (!isValidUuid(deckId)) {
-        await saveDeck();
-        deckId = currentDeck.id || "";
+      const needsAutoSave =
+        !isValidUuid(deckId) ||
+        (Array.isArray(savedDeckIds) && !savedDeckIds.includes(deckId));
+
+      if (needsAutoSave) {
+        const savedId = await saveDeck();
+        if (savedId === null) {
+          throw new Error(
+            'Rename and save your deck (from "New Deck") before asking Strategist for advice.',
+          );
+        }
+        const storeId = useLiveDeckStore.getState().currentDeck?.id || "";
+        deckId =
+          (typeof savedId === "string" && isValidUuid(savedId) ? savedId : "") ||
+          (isValidUuid(storeId) ? storeId : "") ||
+          currentDeck.id ||
+          "";
 
         if (!isValidUuid(deckId)) {
           throw new Error(
-            "Save your deck before asking Strategist for advice.",
+            'Rename and save your deck (from "New Deck") before asking Strategist for advice.',
           );
         }
       }
@@ -132,6 +355,7 @@ export function useDeckAssistantChat({
         deckId,
         userQuery,
         isValidUuid(conversationId) ? conversationId : undefined,
+        options,
         3,
       );
 
@@ -141,9 +365,16 @@ export function useDeckAssistantChat({
 
       if (typeof response.remaining_budget === "number") {
         setRemainingBudget(response.remaining_budget);
-        if (response.remaining_budget <= 0) {
-          setIsBudgetLocked(true);
+        // At 0/5 remaining after a successful call, keep input open for cached repeats.
+        // Lock only when an uncached request is actually refused with HTTP 429.
+        if (response.remaining_budget > 0) {
+          setIsBudgetLocked(false);
         }
+        writeStoredBudget({
+          remainingBudget: response.remaining_budget,
+          resetAtIso,
+          refusedLocked: false,
+        });
       }
       setLastCacheHit(Boolean(response.cache_hit));
 
@@ -208,14 +439,37 @@ export function useDeckAssistantChat({
         },
       ]);
     } catch (err) {
-      if (
-        err instanceof StrategistApiError &&
-        (err.status === 429 ||
+      if (err instanceof StrategistApiError) {
+        if (err.code === "groq_rate_limited") {
+          const scope: StrategistLockScope = err.lockScope ?? "cooldown";
+          const fallbackIso = new Date(
+            Date.now() + (err.retryAfterSeconds ?? 60) * 1000,
+          ).toISOString();
+          const untilIso = err.availableAtIso ?? fallbackIso;
+          setLockScope(scope);
+          setCooldownUntilIso(untilIso);
+          setCooldownMessage(err.message);
+          writeStoredCooldown({
+            availableAtIso: untilIso,
+            lockScope: scope,
+            message: err.message,
+          });
+        } else if (
+          err.status === 429 ||
           err.code === "budget_exhausted" ||
-          err.remainingBudget === 0)
-      ) {
-        setRemainingBudget(0);
-        setIsBudgetLocked(true);
+          err.remainingBudget === 0
+        ) {
+          setRemainingBudget(0);
+          setIsBudgetLocked(true);
+          setLockScope("daily_cap");
+          const nextReset = err.availableAtIso ?? resetAtIso;
+          setResetAtIso(nextReset ?? null);
+          writeStoredBudget({
+            remainingBudget: 0,
+            resetAtIso: nextReset ?? null,
+            refusedLocked: true,
+          });
+        }
       }
 
       const errorMessageText =
@@ -231,6 +485,7 @@ export function useDeckAssistantChat({
           role: "assistant",
           content: errorMessageText,
           timestamp: new Date(),
+          isError: true,
         },
       ]);
     } finally {
@@ -244,7 +499,14 @@ export function useDeckAssistantChat({
     error,
     setError,
     remainingBudget,
-    isBudgetLocked,
+    resetAtIso,
+    isBudgetLocked: isInputLocked,
+    isRefusalLocked: isBudgetLocked,
+    isCooldownLocked,
+    lockScope,
+    cooldownUntilIso,
+    cooldownSecondsLeft,
+    cooldownMessage,
     lastCacheHit,
   };
 }

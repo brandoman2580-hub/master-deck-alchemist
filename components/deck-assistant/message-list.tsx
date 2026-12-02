@@ -18,6 +18,11 @@ interface MessageListProps {
   onFeedbackDisapproved?: (cardIds: number[]) => void;
 }
 
+interface FeedbackNotice {
+  tone: "saved" | "error";
+  text: string;
+}
+
 /**
  * Message List Component
  * User messages are plain text (right-aligned), assistant messages are rounded
@@ -33,7 +38,9 @@ export function MessageList({
   const [feedbackStates, setFeedbackStates] = useState<
     Map<string, "approved" | "disapproved" | null>
   >(new Map());
-  const [feedbackStatus, setFeedbackStatus] = useState<string>("");
+  const [feedbackNotices, setFeedbackNotices] = useState<
+    Map<string, FeedbackNotice>
+  >(new Map());
 
   useEffect(() => {
     if (conversationId) {
@@ -66,7 +73,7 @@ export function MessageList({
     feedback: "approved" | "disapproved",
   ) => {
     const message = messages.find((m) => m.id === messageId);
-    if (!message || message.role !== "assistant") {
+    if (!message || message.role !== "assistant" || message.isError) {
       return;
     }
 
@@ -74,6 +81,11 @@ export function MessageList({
     setFeedbackStates((prev) => {
       const newMap = new Map(prev);
       newMap.set(messageId, feedback);
+      return newMap;
+    });
+    setFeedbackNotices((prev) => {
+      const newMap = new Map(prev);
+      newMap.set(messageId, { tone: "saved", text: "Saving feedback..." });
       return newMap;
     });
 
@@ -103,33 +115,45 @@ export function MessageList({
           receivedCount: message.recommendations?.length || 0,
         },
       });
-      setFeedbackStatus(
-        feedback === "approved"
-          ? "Feedback saved: marked helpful."
-          : "Feedback saved: marked not helpful.",
-      );
+      setFeedbackNotices((prev) => {
+        const newMap = new Map(prev);
+        newMap.set(messageId, {
+          tone: "saved",
+          text:
+            feedback === "approved"
+              ? "Saved — marked helpful"
+              : "Saved — marked not helpful",
+        });
+        return newMap;
+      });
     } catch {
       setFeedbackStates((prev) => {
         const newMap = new Map(prev);
         newMap.set(messageId, previousFeedback || null);
         return newMap;
       });
-      setFeedbackStatus("Could not save feedback right now.");
+      setFeedbackNotices((prev) => {
+        const newMap = new Map(prev);
+        newMap.set(messageId, {
+          tone: "error",
+          text: "Could not save feedback right now.",
+        });
+        return newMap;
+      });
     }
   };
 
   return (
     <div className="flex flex-col gap-4">
-      <span className="sr-only" aria-live="polite">
-        {feedbackStatus}
-      </span>
       {messages.map((message) => {
         const feedbackState = feedbackStates.get(message.id);
+        const feedbackNotice = feedbackNotices.get(message.id);
         const hasRecommendations =
           message.recommendations && message.recommendations.length > 0;
         const showFeedback =
           message.role === "assistant" &&
-          (hasRecommendations || message.content.length > 50);
+          !message.isError &&
+          message.content.trim().length > 0;
 
         return (
           <motion.div
@@ -157,7 +181,7 @@ export function MessageList({
                   </div>
                 )}
                 {showFeedback && (
-                  <div className="flex items-center gap-2 mt-2 pt-2 border-t border-white/10">
+                  <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-white/10">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -188,6 +212,18 @@ export function MessageList({
                       <ThumbsDown className="h-3 w-3 mr-1" aria-hidden="true" />
                       Not helpful
                     </Button>
+                    <span
+                      aria-live="polite"
+                      role={feedbackNotice?.tone === "error" ? "alert" : "status"}
+                      data-testid={`feedback-status-${message.id}`}
+                      className={`font-open-sans text-xs ml-auto ${
+                        feedbackNotice?.tone === "error"
+                          ? "text-red-300"
+                          : "text-emerald-300"
+                      }`}
+                    >
+                      {feedbackNotice?.text ?? ""}
+                    </span>
                   </div>
                 )}
               </div>

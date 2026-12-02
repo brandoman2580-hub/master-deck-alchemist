@@ -11,21 +11,48 @@ import type { DeckSnapshot } from "@/lib/engine/deck-snapshot";
 
 export type { AssistantMode, DeckCoachResponse };
 
+export type StrategistTrigger =
+  | "tune_ratios"
+  | "find_hand_traps"
+  | "suggest_cuts"
+  | "custom_query";
+
+export type StrategistLockScope = "cooldown" | "daily_cap";
+
 export class StrategistApiError extends Error {
   status: number;
   code?: string;
   remainingBudget?: number;
+  lockScope?: StrategistLockScope;
+  retryAfterSeconds?: number;
+  availableAtIso?: string;
 
   constructor(
     message: string,
-    opts: { status: number; code?: string; remainingBudget?: number },
+    opts: {
+      status: number;
+      code?: string;
+      remainingBudget?: number;
+      lockScope?: StrategistLockScope;
+      retryAfterSeconds?: number;
+      availableAtIso?: string;
+    },
   ) {
     super(message);
     this.name = "StrategistApiError";
     this.status = opts.status;
     this.code = opts.code;
     this.remainingBudget = opts.remainingBudget;
+    this.lockScope = opts.lockScope;
+    this.retryAfterSeconds = opts.retryAfterSeconds;
+    this.availableAtIso = opts.availableAtIso;
   }
+}
+
+export interface StrategistBudgetStatus {
+  remainingBudget: number;
+  limit: number;
+  resetAtIso: string | null;
 }
 
 export interface DeckAssistantChatRequest {
@@ -33,6 +60,7 @@ export interface DeckAssistantChatRequest {
   userQuery: string;
   conversationId?: string;
   mode?: AssistantMode;
+  trigger?: StrategistTrigger;
   format?: "TCG" | "MASTER_DUEL";
   /** Live Workshop list (id + count). Preferred over DB-saved cards for coaching. */
   deckSnapshot?: DeckSnapshot;
@@ -166,6 +194,7 @@ export async function sendChatMessage(
     question: request.userQuery,
     conversation_id: request.conversationId || undefined,
     mode: request.mode ?? "auto",
+    trigger: request.trigger,
     format: request.format,
     deck_snapshot: request.deckSnapshot,
     prior_recommended_card_ids: request.priorRecommendedCardIds,
@@ -202,8 +231,22 @@ export async function sendChatMessage(
     const remainingBudget =
       typeof errorData.remaining_budget === "number"
         ? errorData.remaining_budget
-        : response.status === 429 || code === "budget_exhausted"
+        : code === "budget_exhausted"
           ? 0
+          : undefined;
+    const lockScope =
+      errorData.lock_scope === "cooldown" || errorData.lock_scope === "daily_cap"
+        ? errorData.lock_scope
+        : undefined;
+    const retryAfterSeconds =
+      typeof errorData.retry_after_seconds === "number"
+        ? errorData.retry_after_seconds
+        : undefined;
+    const availableAtIso =
+      typeof errorData.available_at_iso === "string"
+        ? errorData.available_at_iso
+        : typeof errorData.reset_at_iso === "string"
+          ? errorData.reset_at_iso
           : undefined;
 
     throw new StrategistApiError(
@@ -212,12 +255,54 @@ export async function sendChatMessage(
         errorData,
         "Strategist could not review your deck right now. Try again.",
       ),
-      { status: response.status, code, remainingBudget },
+      {
+        status: response.status,
+        code,
+        remainingBudget,
+        lockScope,
+        retryAfterSeconds,
+        availableAtIso,
+      },
     );
   }
 
   const result = (await response.json()) as DeckAssistantChatResponse;
   return result;
+}
+
+/**
+ * Lightweight server-side remaining budget check (0 Groq calls).
+ */
+export async function getStrategistBudgetStatus(): Promise<StrategistBudgetStatus | null> {
+  const accessToken = await getAccessToken();
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!accessToken || !supabaseUrl) return null;
+
+  try {
+    const response = await fetch(`${supabaseUrl}/functions/v1/strategist`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ action: "budget_status" }),
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as {
+      remaining_budget?: number;
+      limit?: number;
+      reset_at_iso?: string | null;
+    };
+    if (typeof data.remaining_budget !== "number") return null;
+    return {
+      remainingBudget: data.remaining_budget,
+      limit: typeof data.limit === "number" ? data.limit : 5,
+      resetAtIso:
+        typeof data.reset_at_iso === "string" ? data.reset_at_iso : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**

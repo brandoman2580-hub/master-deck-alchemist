@@ -48,7 +48,7 @@ export function ChatInterface({
   >([]);
   const [rejectedCardIds, setRejectedCardIds] = useState<number[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const { saveDeck, addCardToDeck } = useDeck();
+  const { saveDeck, addCardToDeck, savedDecks } = useDeck();
 
   const {
     messages,
@@ -80,11 +80,19 @@ export function ChatInterface({
     isLoading,
     error,
     remainingBudget,
+    resetAtIso,
     isBudgetLocked,
+    isCooldownLocked,
+    lockScope,
+    cooldownUntilIso,
+    cooldownSecondsLeft,
+    cooldownMessage,
   } = useDeckAssistantChat({
     currentDeck,
     deckFormat,
     conversationId,
+    isAuthenticated,
+    savedDeckIds: savedDecks.map((d) => d.id),
     priorRecommendedCardIds,
     rejectedCardIds,
     onConversationChange: (id) => {
@@ -134,7 +142,13 @@ export function ChatInterface({
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const submitPrompt = async (userQuery: string) => {
+  const submitPrompt = async (
+    userQuery: string,
+    options?: {
+      mode?: "auto" | "qa" | "tune_copies" | "discover_synergy" | "optimize";
+      trigger?: "tune_ratios" | "find_hand_traps" | "suggest_cuts" | "custom_query";
+    },
+  ) => {
     if (
       !userQuery.trim() ||
       isLoading ||
@@ -154,7 +168,7 @@ export function ChatInterface({
 
     setMessages((prev) => [...prev, userMessage]);
     setInputValue("");
-    await sendMessage(userQuery.trim(), setMessages);
+    await sendMessage(userQuery.trim(), setMessages, options);
   };
 
   const handleSend = async () => {
@@ -183,7 +197,7 @@ export function ChatInterface({
       if (e.key === "/" && !isLoading && !isBudgetLocked) {
         e.preventDefault();
         const input = document.querySelector(
-          'input[placeholder*="Ask Strategist"], input[placeholder*="Ask about"]',
+          'input[placeholder*="Ask Strategist"], input[placeholder*="cached prompt"], input[placeholder*="Ask about"]',
         ) as HTMLInputElement;
         input?.focus();
       }
@@ -193,26 +207,90 @@ export function ChatInterface({
     return () => window.removeEventListener("keydown", handleGlobalKeyPress);
   }, [isLoading, isBudgetLocked]);
 
+  const formatUnlockTime = (iso: string | null): string | null => {
+    if (!iso) return null;
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return null;
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      }).format(new Date(ms));
+    } catch {
+      return null;
+    }
+  };
+
+  const quotaBadgeLabel = isCooldownLocked
+    ? lockScope === "daily_cap"
+      ? "Provider daily cap reached"
+      : `Cooling down (${cooldownSecondsLeft}s)`
+    : isBudgetLocked
+      ? `0/${STRATEGIST_PROMPT_BUDGET} analyses left — locked`
+      : remainingBudget === 0
+        ? `0/${STRATEGIST_PROMPT_BUDGET} analyses left — cached repeats only`
+        : `${remainingBudget}/${STRATEGIST_PROMPT_BUDGET} analyses left`;
+
+  const resetTimeLabel = formatUnlockTime(cooldownUntilIso ?? resetAtIso);
+
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Remaining quota indicator (top-right, mirrors History/Info/Beta on top-left) */}
       {isAuthenticated && (
         <div
-          className="flex items-center justify-end px-4 pt-4 pb-1"
+          className="flex flex-col items-end gap-1.5 px-4 pt-4 pb-1"
           aria-live="polite"
         >
           <span
             className={`font-open-sans text-xs px-2.5 py-0.5 rounded-full border ${
-              isBudgetLocked
+              isBudgetLocked || remainingBudget === 0
                 ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
                 : "border-white/15 bg-white/5 text-white/75"
             }`}
             data-testid="strategist-budget-indicator"
           >
-            {isBudgetLocked
-              ? `0/${STRATEGIST_PROMPT_BUDGET} analyses left — locked`
-              : `${remainingBudget}/${STRATEGIST_PROMPT_BUDGET} analyses left`}
+            {quotaBadgeLabel}
           </span>
+          {isCooldownLocked && (
+            <div
+              role="alert"
+              data-testid="strategist-cooldown-banner"
+              className="w-full rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-left"
+            >
+              <p className="font-open-sans text-xs text-amber-200 leading-relaxed">
+                {cooldownMessage ||
+                  "Strategist is temporarily rate-limited by the AI provider."}
+                {lockScope === "daily_cap" && resetTimeLabel
+                  ? ` Try again around ${resetTimeLabel}.`
+                  : ` Available in ${cooldownSecondsLeft}s.`}
+              </p>
+            </div>
+          )}
+          {!isCooldownLocked && isBudgetLocked && (
+            <div
+              role="status"
+              data-testid="strategist-locked-banner"
+              className="w-full rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-left"
+            >
+              <p className="font-open-sans text-xs text-amber-200 leading-relaxed">
+                All {STRATEGIST_PROMPT_BUDGET} daily Strategist analyses are used
+                {resetTimeLabel ? ` (resets around ${resetTimeLabel})` : ""}.
+              </p>
+            </div>
+          )}
+          {!isCooldownLocked && !isBudgetLocked && remainingBudget === 0 && (
+            <div
+              role="status"
+              data-testid="strategist-cached-only-banner"
+              className="w-full rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-1.5 text-left"
+            >
+              <p className="font-open-sans text-xs text-amber-100/90 leading-relaxed">
+                0/{STRATEGIST_PROMPT_BUDGET} new analyses left — cached repeats still work
+                {resetTimeLabel ? `; new prompts reset around ${resetTimeLabel}.` : "."}
+              </p>
+            </div>
+          )}
         </div>
       )}
 
@@ -237,8 +315,8 @@ export function ChatInterface({
             isDeckEmpty={isDeckEmpty}
             isBudgetLocked={isBudgetLocked}
             error={error}
-            onSelectPrompt={(prompt) => {
-              void submitPrompt(prompt);
+            onSelectPrompt={(prompt, options) => {
+              void submitPrompt(prompt, options);
             }}
           />
         ) : (
@@ -272,6 +350,7 @@ export function ChatInterface({
         isDeckEmpty={isDeckEmpty}
         isBudgetLocked={isBudgetLocked}
         remainingBudget={remainingBudget}
+        cooldownSecondsLeft={cooldownSecondsLeft}
         onInputChange={(e) => setInputValue(e.target.value)}
         onInputClear={() => setInputValue("")}
         onKeyPress={handleKeyPress}

@@ -3,14 +3,20 @@
 import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { openLoginModal } from "@/lib/helpers";
-import { StrategistCtaChips } from "./strategist-cta-chips";
+import {
+  StrategistCtaChips,
+  type StrategistCtaSelectOptions,
+} from "./strategist-cta-chips";
 
 interface ChatEmptyStateProps {
   isAuthenticated: boolean;
   isDeckEmpty: boolean;
   isBudgetLocked?: boolean;
   error?: string | null;
-  onSelectPrompt?: (prompt: string) => void;
+  onSelectPrompt?: (
+    prompt: string,
+    options?: StrategistCtaSelectOptions,
+  ) => void;
 }
 
 export function ChatEmptyState({

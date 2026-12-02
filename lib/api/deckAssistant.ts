@@ -5,11 +5,16 @@
 export {
   getConversationHistory,
   getConversationMessages,
+  getStrategistBudgetStatus,
   sendChatMessage,
   updateConversationName,
   StrategistApiError,
+  type AssistantMode,
   type DeckAssistantChatRequest,
   type DeckAssistantChatResponse,
   type DeckAssistantRecommendation,
   type RatioSuggestion,
+  type StrategistBudgetStatus,
+  type StrategistLockScope,
+  type StrategistTrigger,
 } from "@/lib/api/strategist";

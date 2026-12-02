@@ -19,6 +19,7 @@ interface ChatInputBarProps {
   isDeckEmpty: boolean;
   isBudgetLocked?: boolean;
   remainingBudget?: number;
+  cooldownSecondsLeft?: number;
   onInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onInputClear: () => void;
   onKeyPress: (e: React.KeyboardEvent<HTMLInputElement>) => void;
@@ -32,6 +33,7 @@ export function ChatInputBar({
   isDeckEmpty,
   isBudgetLocked = false,
   remainingBudget,
+  cooldownSecondsLeft = 0,
   onInputChange,
   onInputClear,
   onKeyPress,
@@ -43,17 +45,23 @@ export function ChatInputBar({
     ? "Please log in to use Strategist..."
     : isDeckEmpty
       ? "Add cards to your deck first..."
-      : isBudgetLocked
-        ? `${STRATEGIST_PROMPT_BUDGET}/${STRATEGIST_PROMPT_BUDGET} analyses used — come back later`
-        : "Ask Strategist about your deck...";
+      : cooldownSecondsLeft > 0
+        ? `Rate limited — available again in ${cooldownSecondsLeft}s...`
+        : isBudgetLocked
+          ? `${STRATEGIST_PROMPT_BUDGET}/${STRATEGIST_PROMPT_BUDGET} analyses used — come back later`
+          : remainingBudget === 0
+            ? "0/5 new analyses left — repeat a cached prompt..."
+            : "Ask Strategist about your deck...";
 
   const tooltipText = !isAuthenticated
     ? "Please log in to use this feature"
     : isDeckEmpty
       ? "Add cards to your deck first"
-      : isBudgetLocked
-        ? `You've used all ${STRATEGIST_PROMPT_BUDGET} Strategist analyses for now.`
-        : null;
+      : cooldownSecondsLeft > 0
+        ? `Strategist is cooling down (${cooldownSecondsLeft}s remaining).`
+        : isBudgetLocked
+          ? `You've used all ${STRATEGIST_PROMPT_BUDGET} Strategist analyses for now.`
+          : null;
 
   return (
     <div className="border-t border-white/10 p-4 sm:p-6 flex-shrink-0">

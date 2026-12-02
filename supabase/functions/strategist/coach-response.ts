@@ -3,7 +3,10 @@
  * Actionable tuning/synergies are server-clamped after inference.
  */
 
-import { callGroqChatJson } from "../_shared/groq-client.ts";
+import {
+  callGroqChatJson,
+  GroqRateLimitError,
+} from "../_shared/groq-client.ts";
 import { resolveGroqModel } from "../_shared/groq-model.ts";
 import {
   buildCoachSystemPrompt,
@@ -677,7 +680,7 @@ Return only the DeckCoachResponse JSON for this mode. Use exact copy counts from
         ...history,
         { role: "user", content: userContent },
       ],
-      temperature: 0.4,
+      temperature: 0.2,
       maxTokens: 2200,
     });
     const parsed = extractJson(raw);
@@ -727,6 +730,9 @@ Return only the DeckCoachResponse JSON for this mode. Use exact copy counts from
       });
     }
   } catch (err) {
+    if (err instanceof GroqRateLimitError) {
+      throw err;
+    }
     console.error("Coach Groq failed, using deterministic fallback:", err);
   }
 

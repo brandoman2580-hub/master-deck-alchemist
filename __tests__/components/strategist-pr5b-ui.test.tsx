@@ -8,10 +8,12 @@ import { submitTelemetryFeedback } from "@/lib/api/recommendationFeedback";
 import { useDeckAssistantChat } from "@/hooks/useDeckAssistantChat";
 import { useDeckAssistantPersistence } from "@/hooks/useDeckAssistantPersistence";
 import { MessageList } from "@/components/deck-assistant/message-list";
+import { StrategistCtaChips } from "@/components/deck-assistant/strategist-cta-chips";
 import type { DeckType } from "@/types/types";
 
 const mockSendChatMessage = jest.fn();
 const mockGetConversationMessages = jest.fn();
+const mockGetStrategistBudgetStatus = jest.fn();
 const mockSupabaseFrom = jest.fn();
 
 jest.mock("@/lib/api/deckAssistant", () => {
@@ -21,6 +23,8 @@ jest.mock("@/lib/api/deckAssistant", () => {
     sendChatMessage: (...args: unknown[]) => mockSendChatMessage(...args),
     getConversationMessages: (...args: unknown[]) =>
       mockGetConversationMessages(...args),
+    getStrategistBudgetStatus: (...args: unknown[]) =>
+      mockGetStrategistBudgetStatus(...args),
   };
 });
 
@@ -52,6 +56,11 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
+    mockGetStrategistBudgetStatus.mockResolvedValue({
+      remainingBudget: 5,
+      limit: 5,
+      resetAtIso: null,
+    });
   });
 
   it("guards getConversationHistory against non-UUID mount-gate placeholder deck IDs", async () => {
@@ -64,12 +73,37 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
     expect(mockSupabaseFrom).not.toHaveBeenCalled();
   });
 
-  it("sends the live Workshop deckSnapshot on every turn and locks immediately on 429 budget_exhausted", async () => {
+  it("hydrates remaining budget from the server on mount so quota survives reloads", async () => {
+    mockGetStrategistBudgetStatus.mockResolvedValueOnce({
+      remainingBudget: 2,
+      limit: 5,
+      resetAtIso: "2026-12-03T12:00:00.000Z",
+    });
+
+    const { result } = renderHook(() =>
+      useDeckAssistantChat({
+        currentDeck: LIVE_DECK,
+        deckFormat: "Master Duel",
+        conversationId: undefined,
+        isAuthenticated: true,
+        saveDeck: jest.fn().mockResolvedValue(LIVE_DECK.id),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.remainingBudget).toBe(2);
+    });
+    expect(mockGetStrategistBudgetStatus).toHaveBeenCalledTimes(1);
+    expect(result.current.isBudgetLocked).toBe(false);
+    expect(result.current.resetAtIso).toBe("2026-12-03T12:00:00.000Z");
+  });
+
+  it("keeps composer open at 0/5 for cached repeats and locks only when an uncached call is refused with 429", async () => {
     mockSendChatMessage.mockResolvedValueOnce({
       type: "coach",
       answer: "You run 2 copies of Blue-Eyes White Dragon.",
       conversation_id: "660e8400-e29b-41d4-a716-446655440001",
-      remaining_budget: 4,
+      remaining_budget: 0,
       cache_hit: false,
     });
 
@@ -91,6 +125,8 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
       expect.objectContaining({
         deckId: LIVE_DECK.id,
         format: "MASTER_DUEL",
+        mode: "auto",
+        trigger: "custom_query",
         deckSnapshot: {
           main: [{ id: 89631139, count: 2 }],
           extra: [{ id: 11443677, count: 1 }],
@@ -98,25 +134,124 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
         },
       }),
     );
-    expect(result.current.remainingBudget).toBe(4);
+    // 5th call succeeded -> 0/5 remaining, composer stays OPEN for cached repeats
+    expect(result.current.remainingBudget).toBe(0);
     expect(result.current.isBudgetLocked).toBe(false);
 
-    // 6th call returns 429 -> must NOT retry and must immediately lock
+    // 6th uncached call returns 429 -> must NOT retry and must immediately lock
     mockSendChatMessage.mockRejectedValueOnce(
       new StrategistApiError("Budget exhausted", {
         status: 429,
         code: "budget_exhausted",
         remainingBudget: 0,
+        lockScope: "daily_cap",
+        availableAtIso: "2026-12-03T12:00:00.000Z",
       }),
     );
 
     await act(async () => {
-      await result.current.sendMessage("Another prompt", setMessages);
+      await result.current.sendMessage("Brand new uncached prompt", setMessages);
     });
 
     expect(mockSendChatMessage).toHaveBeenCalledTimes(2);
     expect(result.current.remainingBudget).toBe(0);
     expect(result.current.isBudgetLocked).toBe(true);
+  });
+
+  it("handles Groq upstream 429 as a structured cooldown without retrying", async () => {
+    const untilIso = new Date(Date.now() + 45_000).toISOString();
+    mockSendChatMessage.mockRejectedValueOnce(
+      new StrategistApiError("Strategist is temporarily rate-limited.", {
+        status: 429,
+        code: "groq_rate_limited",
+        lockScope: "cooldown",
+        retryAfterSeconds: 45,
+        availableAtIso: untilIso,
+      }),
+    );
+
+    const setMessages = jest.fn();
+    const { result } = renderHook(() =>
+      useDeckAssistantChat({
+        currentDeck: LIVE_DECK,
+        deckFormat: "Master Duel",
+        conversationId: undefined,
+        saveDeck: jest.fn().mockResolvedValue(LIVE_DECK.id),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.sendMessage("Suggest cuts", setMessages);
+    });
+
+    // Must never retry HTTP 429
+    expect(mockSendChatMessage).toHaveBeenCalledTimes(1);
+    expect(result.current.isCooldownLocked).toBe(true);
+    expect(result.current.isBudgetLocked).toBe(true);
+    expect(result.current.lockScope).toBe("cooldown");
+    expect(result.current.cooldownSecondsLeft).toBeGreaterThan(0);
+  });
+
+  it("auto-saves an unsaved deck and uses the returned UUID instead of a stale closure", async () => {
+    const savedUuid = "880e8400-e29b-41d4-a716-446655440099";
+    const unsavedDeck: DeckType = {
+      ...LIVE_DECK,
+      id: "",
+    };
+    const saveDeckMock = jest.fn().mockResolvedValueOnce(savedUuid);
+
+    mockSendChatMessage.mockResolvedValueOnce({
+      type: "coach",
+      answer: "Your Blue-Eyes deck looks solid.",
+      conversation_id: "660e8400-e29b-41d4-a716-446655440001",
+      remaining_budget: 4,
+      cache_hit: false,
+    });
+
+    const setMessages = jest.fn();
+    const { result } = renderHook(() =>
+      useDeckAssistantChat({
+        currentDeck: unsavedDeck,
+        deckFormat: "TCG",
+        conversationId: undefined,
+        saveDeck: saveDeckMock,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.sendMessage("Review my deck", setMessages);
+    });
+
+    expect(saveDeckMock).toHaveBeenCalledTimes(1);
+    expect(mockSendChatMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deckId: savedUuid,
+        format: "TCG",
+      }),
+    );
+  });
+
+  it("emits explicit mode and trigger from one-click CTA chips so routing needs zero extra LLM calls", () => {
+    const onSelect = jest.fn();
+    render(<StrategistCtaChips onSelect={onSelect} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Tune ratios" }));
+    expect(onSelect).toHaveBeenLastCalledWith(
+      expect.stringContaining("ratios"),
+      { mode: "tune_copies", trigger: "tune_ratios" },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Find hand traps" }));
+    expect(onSelect).toHaveBeenLastCalledWith(
+      expect.stringContaining("hand traps"),
+      { mode: "discover_synergy", trigger: "find_hand_traps" },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Suggest cuts" }));
+    expect(onSelect).toHaveBeenLastCalledWith(
+      expect.stringContaining("cut"),
+      { mode: "tune_copies", trigger: "suggest_cuts" },
+    );
   });
 
   it("loads server messages when selecting a saved conversation from History", async () => {
@@ -191,14 +326,21 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
     }
   });
 
-  it("renders assistant prose with Open Sans typography and wires Helpful/Not helpful buttons", async () => {
+  it("renders thumbs on short assistant replies, hides them on error notices, and shows visible feedback status", async () => {
     const origUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const origFetch = global.fetch;
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
-    const mockFetch = jest.fn().mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ success: true, message: "ok" }),
-    } as Response);
+    const mockFetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ success: true, message: "ok" }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => ({ error: "Database unavailable" }),
+      } as Response);
     global.fetch = mockFetch as unknown as typeof fetch;
 
     try {
@@ -207,27 +349,44 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
           conversationId="770e8400-e29b-41d4-a716-446655440002"
           messages={[
             {
-              id: "msg-1",
+              id: "short-msg",
               role: "assistant",
-              content:
-                "Blue-Eyes Ultimate Spirit Dragon requires 2+ Tuners + 1 non-Tuner Blue-Eyes monster, and you can also bring it out via Blue-Eyes Spirit Dragon.",
+              content: "You run 2 copies.",
               timestamp: new Date(),
+            },
+            {
+              id: "err-msg",
+              role: "assistant",
+              content: "Rate limited.",
+              timestamp: new Date(),
+              isError: true,
             },
           ]}
         />,
       );
 
-      const prose = screen.getByText(/Blue-Eyes Ultimate Spirit Dragon/);
+      // Only the non-error short reply gets thumbs (not the error notice)
+      const helpfulButtons = screen.getAllByRole("button", { name: "Helpful" });
+      expect(helpfulButtons).toHaveLength(1);
+
+      const prose = screen.getByText("You run 2 copies.");
       expect(prose.className).toContain("font-open-sans");
 
-      const helpfulBtn = screen.getByRole("button", { name: "Helpful" });
-      fireEvent.click(helpfulBtn);
+      fireEvent.click(helpfulButtons[0]);
 
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledWith(
-          "https://example.supabase.co/functions/v1/recommendation-feedback",
-          expect.anything(),
-        );
+        const statusEl = screen.getByTestId("feedback-status-short-msg");
+        expect(statusEl.textContent).toBe("Saved — marked helpful");
+        expect(statusEl.className).not.toContain("sr-only");
+      });
+
+      // Clicking Not helpful when server fails shows visible error status
+      const notHelpfulBtn = screen.getByRole("button", { name: "Not helpful" });
+      fireEvent.click(notHelpfulBtn);
+
+      await waitFor(() => {
+        const statusEl = screen.getByTestId("feedback-status-short-msg");
+        expect(statusEl.textContent).toBe("Could not save feedback right now.");
       });
     } finally {
       global.fetch = origFetch;
@@ -235,7 +394,7 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
     }
   });
 
-  it("uses Open Sans for body/card-effect copy and reserves Orbitron for headings", () => {
+  it("uses Open Sans for body/card-effect copy, reserves Orbitron for headings, and sets coach temperature to 0.2", () => {
     const layoutSrc = readFileSync(join(process.cwd(), "app/layout.tsx"), "utf8");
     expect(layoutSrc).toContain("${openSans.className}");
     expect(layoutSrc).not.toContain("${orbitron.className}");
@@ -251,5 +410,20 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
     );
     expect(tailwindSrc).toContain('"open-sans"');
     expect(tailwindSrc).toContain("var(--font-open-sans)");
+
+    const coachSrc = readFileSync(
+      join(process.cwd(), "supabase/functions/strategist/coach-response.ts"),
+      "utf8",
+    );
+    expect(coachSrc).toContain("temperature: 0.2");
+    expect(coachSrc).toContain("if (err instanceof GroqRateLimitError)");
+
+    const edgeIndexSrc = readFileSync(
+      join(process.cwd(), "supabase/functions/strategist/index.ts"),
+      "utf8",
+    );
+    // Single Groq call per turn: no LLM classifyIntent call in strategist/index.ts
+    expect(edgeIndexSrc).not.toContain("await classifyIntent(");
+    expect(edgeIndexSrc).toContain('action === "budget_status"');
   });
 });
