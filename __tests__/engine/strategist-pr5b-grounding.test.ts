@@ -122,6 +122,7 @@ describe("PR5b Strategist grounding", () => {
     expect(manifest.summary.mainTotal).toBe(12);
     expect(manifest.summary.extraTotal).toBe(3);
     expect(manifest.summary.sideTotal).toBe(0);
+    expect(manifest.summary.totalCards).toBe(15);
     expect(manifest.summary.mainMonsters).toBe(11);
     expect(manifest.summary.mainSpells).toBe(1);
     expect(manifest.summary.extraSynchro).toBe(3);
@@ -136,13 +137,10 @@ describe("PR5b Strategist grounding", () => {
     const question =
       "How do I summon Blue-Eyes Ultimate Spirit Dragon in this deck?";
     const manifest = buildDeckManifest(BLUE_EYES_DECK, BLUE_EYES_CARDS);
-    const allNames = [
-      ...manifest.main,
-      ...manifest.extra,
-      ...manifest.side,
-    ].map((e) => e.name);
-    const extracted = extractQueryCardNames(question, allNames);
+    const allEntries = [...manifest.main, ...manifest.extra, ...manifest.side];
+    const extracted = extractQueryCardNames(question, [], allEntries);
     expect(extracted).toContain("Blue-Eyes Ultimate Spirit Dragon");
+    expect(extracted).not.toContain("Raigeki");
 
     const intent = classifyQueryIntent(question);
     expect(intent).toBe("ed_summon");
@@ -439,6 +437,8 @@ describe("PR5b Strategist grounding", () => {
       "const serviceSupabase = createClient(supabaseUrl, supabaseServiceKey);",
     );
     expect(strategistSrc).toContain("commitUncachedEdgeCall(serviceSupabase");
+    expect(strategistSrc).not.toContain("item.roleMask");
+    expect(strategistSrc).toContain("conversation_id: _omitConvId");
 
     const storeSrc = readFileSync(
       join(process.cwd(), "supabase/functions/strategist/guardrail-store.ts"),

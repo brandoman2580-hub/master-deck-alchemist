@@ -514,7 +514,7 @@ async function fetchQueryAwareCandidatePool(args: {
         rawCandidates.push({
           cardId: item.cardId,
           name: item.name,
-          roleBitmask: item.roleMask,
+          roleBitmask: item.roleBitmask,
         });
       }
     }
@@ -698,9 +698,11 @@ async function handleChatRequest(args: {
       });
     }
     if (guard.cacheHit) {
+      const { conversation_id: _cachedConvId, ...cachedPayload } = guard.response;
       return new Response(
         JSON.stringify({
-          ...guard.response,
+          ...cachedPayload,
+          ...(conversationId ? { conversation_id: conversationId } : {}),
           cache_hit: true,
           remaining_budget: guard.remainingBudget,
         }),
@@ -971,13 +973,12 @@ async function handleChatRequest(args: {
       ...manifest.extra,
       ...manifest.side,
     ];
-    const deckCardNames = allManifestEntries.map((e) => e.name);
     const candidateNames = [
       ...new Set([
         ...extractQueryCardNames(
           userQuery,
-          deckCardNames,
           intent?.target_card_entities ?? [],
+          allManifestEntries,
         ),
         ...extractCandidateCardNames(
           userQuery,
@@ -1246,10 +1247,12 @@ async function handleChatRequest(args: {
       cache_hit: false,
     };
 
+    // Strip user-scoped conversation_id before storing in shared deck_assistant_cache
+    const { conversation_id: _omitConvId, ...cacheableResponse } = responseBody;
     const { remainingBudget } = await commitUncachedEdgeCall(serviceSupabase, {
       userId,
       cacheKey,
-      response: responseBody,
+      response: cacheableResponse,
       nowMs,
     });
 

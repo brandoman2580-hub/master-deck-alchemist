@@ -70,12 +70,11 @@ export function CardSlideshow({ recommendations, onAddCard }: CardSlideshowProps
   const canAddCard = useMemo(() => {
     if (!card) return false;
 
-    // Determine which deck section this card should go to
+    // Determine which deck section this card should go to (Main Deck Pendulum monsters stay in mainDeck)
     const section: DeckSection = card.type?.includes("Fusion") || 
                                  card.type?.includes("Synchro") || 
                                  card.type?.includes("XYZ") || 
-                                 card.type?.includes("Link") || 
-                                 card.type?.includes("Pendulum")
+                                 card.type?.includes("Link")
       ? "extraDeck"
       : "mainDeck";
 
@@ -157,12 +156,11 @@ export function CardSlideshow({ recommendations, onAddCard }: CardSlideshowProps
     
     setIsAdding(true);
     try {
-      // Determine deck section (default to mainDeck, but could be enhanced based on card type)
+      // Determine deck section (Main Deck Pendulum monsters stay in mainDeck)
       const section: DeckSection = card.type?.includes("Fusion") || 
                                    card.type?.includes("Synchro") || 
                                    card.type?.includes("XYZ") || 
-                                   card.type?.includes("Link") || 
-                                   card.type?.includes("Pendulum")
+                                   card.type?.includes("Link")
         ? "extraDeck"
         : "mainDeck";
       

@@ -26,8 +26,8 @@ export interface GroundingCard {
   race?: string | null;
   attribute?: string | null;
   level?: number | null;
-  atk?: number | null;
-  def?: number | null;
+  atk?: string | number | null;
+  def?: string | number | null;
   archetype?: string | null;
   desc?: string | null;
 }
@@ -50,6 +50,7 @@ export interface DeckManifestSummary {
   mainTotal: number;
   extraTotal: number;
   sideTotal: number;
+  totalCards: number;
   mainMonsters: number;
   mainSpells: number;
   mainTraps: number;
@@ -254,6 +255,7 @@ export function buildDeckManifest(
       mainTotal,
       extraTotal,
       sideTotal,
+      totalCards: mainTotal + extraTotal + sideTotal,
       mainMonsters,
       mainSpells,
       mainTraps,
