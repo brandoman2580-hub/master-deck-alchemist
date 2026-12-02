@@ -249,6 +249,7 @@ export function CardSection({
         <DeckDropZone id={section} isEmpty={cards.length === 0}>
           {cards.length === 0 ? (
             <motion.div
+              key="empty"
               className="flex flex-col items-center justify-center text-muted-50 py-16 h-full min-h-[400px] px-4"
               initial="hidden"
               animate="visible"
@@ -266,7 +267,8 @@ export function CardSection({
               </p>
             </motion.div>
           ) : (
-            <motion.div
+            <div
+              key="cards"
               className="grid grid-cols-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 gap-6 p-4 justify-items-center"
             >
               <AnimatePresence mode="popLayout">
@@ -297,7 +299,7 @@ export function CardSection({
                   );
                 })}
               </AnimatePresence>
-            </motion.div>
+            </div>
           )}
         </DeckDropZone>
       </div>
