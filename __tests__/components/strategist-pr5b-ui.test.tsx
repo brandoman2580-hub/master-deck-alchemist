@@ -158,6 +158,77 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
     expect(result.current.isBudgetLocked).toBe(true);
   });
 
+  it("re-checks the server when the rolling 24h window frees a slot and unlocks an open tab", async () => {
+    jest.useFakeTimers();
+    try {
+      const resetIso = new Date(Date.now() + 60_000).toISOString();
+      localStorage.setItem(
+        "mda_strategist_budget_state",
+        JSON.stringify({ remainingBudget: 0, resetAtIso: resetIso, refusedLocked: true }),
+      );
+      mockGetStrategistBudgetStatus
+        .mockResolvedValueOnce({ remainingBudget: 0, limit: 5, resetAtIso: resetIso })
+        .mockResolvedValueOnce({ remainingBudget: 1, limit: 5, resetAtIso: null });
+
+      const { result } = renderHook(() =>
+        useDeckAssistantChat({
+          currentDeck: LIVE_DECK,
+          deckFormat: "Master Duel",
+          conversationId: undefined,
+          isAuthenticated: true,
+          saveDeck: jest.fn().mockResolvedValue(LIVE_DECK.id),
+        }),
+      );
+
+      // Reload while refused: the lock survives because the server still reports 0/5.
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(result.current.isRefusalLocked).toBe(true);
+      expect(mockGetStrategistBudgetStatus).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        jest.advanceTimersByTime(61_000);
+        await Promise.resolve();
+      });
+
+      expect(mockGetStrategistBudgetStatus).toHaveBeenCalledTimes(2);
+      expect(result.current.remainingBudget).toBe(1);
+      expect(result.current.isBudgetLocked).toBe(false);
+      expect(result.current.lockScope).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("drops a stale refused lock on reload when the server reports budget available", async () => {
+    localStorage.setItem(
+      "mda_strategist_budget_state",
+      JSON.stringify({ remainingBudget: 0, resetAtIso: null, refusedLocked: true }),
+    );
+    mockGetStrategistBudgetStatus.mockResolvedValueOnce({
+      remainingBudget: 5,
+      limit: 5,
+      resetAtIso: null,
+    });
+
+    const { result } = renderHook(() =>
+      useDeckAssistantChat({
+        currentDeck: LIVE_DECK,
+        deckFormat: "Master Duel",
+        conversationId: undefined,
+        isAuthenticated: true,
+        saveDeck: jest.fn().mockResolvedValue(LIVE_DECK.id),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.remainingBudget).toBe(5);
+    });
+    expect(result.current.isBudgetLocked).toBe(false);
+    expect(result.current.lockScope).toBeNull();
+  });
+
   it("handles Groq upstream 429 as a structured cooldown without retrying", async () => {
     const untilIso = new Date(Date.now() + 45_000).toISOString();
     mockSendChatMessage.mockRejectedValueOnce(

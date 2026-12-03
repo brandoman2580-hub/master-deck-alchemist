@@ -7,6 +7,7 @@ import { detectCardRole } from "@/lib/deck/card-roles";
 import {
   detectHeuristicRoleSlugs,
   heuristicSlugsToCardRoleTags,
+  isRoleAllowedForCardType,
   measureWeightCoverage,
 } from "@/lib/engine/card-role-heuristics";
 import { tagMainDeckForConsistency } from "@/lib/engine/tag-main-deck";
@@ -69,6 +70,63 @@ describe("detectHeuristicRoleSlugs (shared)", () => {
     });
     expect(detectHeuristicRoleSlugs(rivalry)).toContain("lock");
     expect(detectHeuristicRoleSlugs(drain).length).toBeGreaterThan(0);
+  });
+});
+
+describe("T-09 role blunders (Blue-Eyes battery)", () => {
+  it("never tags Normal Monsters or Extra Deck monsters as starters", () => {
+    const bewd = card({
+      id: 89631139,
+      name: "Blue-Eyes White Dragon",
+      type: "Normal Monster",
+      desc: "This legendary dragon is a powerful engine of destruction.",
+    });
+    const spirit = card({
+      id: 59822133,
+      name: "Blue-Eyes Spirit Dragon",
+      type: "Synchro Monster",
+      desc: "During either player's turn: You can Tribute this Synchro Summoned card; Special Summon 1 LIGHT Dragon Synchro Monster from your Extra Deck. You can add 1 card from your Deck to your hand.",
+    });
+    expect(detectHeuristicRoleSlugs(bewd)).toEqual([]);
+    const spiritRoles = detectHeuristicRoleSlugs(spirit);
+    expect(spiritRoles).not.toContain("starter");
+    expect(spiritRoles).not.toContain("extender");
+    expect(spiritRoles).not.toContain("hand_trap");
+  });
+
+  it("does not combine a Quick Effect and a hand summon from different clauses (Jet Dragon)", () => {
+    const jet = card({
+      id: 6853254,
+      name: "Blue-Eyes Jet Dragon",
+      desc: "If a card(s) on the field is destroyed by battle or card effect: You can Special Summon this card from your hand or GY. At the start of the Damage Step, if your \"Blue-Eyes\" monster battles an opponent's monster (Quick Effect): You can return that opponent's monster to the hand.",
+    });
+    const roles = detectHeuristicRoleSlugs(jet);
+    expect(roles).not.toContain("hand_trap");
+    expect(roles).not.toContain("starter");
+  });
+
+  it("keeps Maxx \"C\" and Nibiru as hand traps and never tags a Spell (Called by the Grave)", () => {
+    const maxx = card({
+      id: 23434538,
+      name: 'Maxx "C"',
+      desc: "During either player's turn: You can send this card from your hand to the GY; this turn, each time your opponent Special Summons a monster(s), immediately draw 1 card.",
+    });
+    const nibiru = card({
+      id: 27204311,
+      name: "Nibiru, the Primal Being",
+      desc: "During the Main Phase, if your opponent Normal or Special Summoned 5 or more monsters this turn (Quick Effect): You can Tribute as many face-up monsters on the field as possible, and if you do, Special Summon this card from your hand.",
+    });
+    const calledBy = card({
+      id: 24224830,
+      name: "Called by the Grave",
+      type: "Spell Card",
+      desc: "Target 1 monster in your opponent's GY; banish it, and if you do, until the end of the next turn, its effects are negated.",
+    });
+    expect(detectHeuristicRoleSlugs(maxx)).toContain("hand_trap");
+    expect(detectHeuristicRoleSlugs(nibiru)).toContain("hand_trap");
+    expect(detectHeuristicRoleSlugs(calledBy)).not.toContain("hand_trap");
+    expect(isRoleAllowedForCardType("Hand Trap", "Spell Card")).toBe(false);
+    expect(isRoleAllowedForCardType("Starter", "Fusion Monster")).toBe(false);
   });
 });
 

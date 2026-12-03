@@ -26,14 +26,17 @@ import {
 import {
   alignRecommendationsToAnswer,
   buildDeckManifest,
+  buildDeckRoleBreakdown,
   buildIntentAwareCacheKey,
   candidateSearchTermsForIntent,
   classifyQueryIntent,
   extractQueryCardNames,
   filterCandidatePool,
   formatDeckManifestForPrompt,
+  formatDeckRolesForPrompt,
   formatQueryCandidatePoolForPrompt,
   formatRelevantCardTextsForPrompt,
+  isRoleQuestion,
   roleMaskForQueryIntent,
   sanitizeUserFacingAnswer,
   selectRelevantCardTexts,
@@ -84,6 +87,7 @@ import {
   sanitizeLiveDeckSnapshot,
   type DeckSnapshotPayload,
 } from "./sanitize-snapshot.ts";
+import { isUuid, readJsonObjectBody } from "./request-guards.ts";
 
 Deno.serve(async (req) => {
   console.log(
@@ -177,7 +181,13 @@ Deno.serve(async (req) => {
       );
     }
 
-    const body = await req.json();
+    const body = await readJsonObjectBody(req);
+    if (!body) {
+      return jsonError(400, {
+        error: "Request body must be a JSON object.",
+        code: "invalid_request_body",
+      });
+    }
     const {
       action,
       deck_id,
@@ -235,23 +245,31 @@ Deno.serve(async (req) => {
     let cards: Card[] | null = null;
 
     if (deck_id) {
+      const deckNotFound = () =>
+        jsonError(404, {
+          error: "That deck could not be found for your account.",
+          code: "deck_not_found",
+        });
+      if (!isUuid(deck_id)) {
+        return deckNotFound();
+      }
+
       const { data: deckRecord, error: deckError } = await supabase
         .from("decks")
         .select("id, cards, user_id, mode")
         .eq("id", deck_id)
         .eq("user_id", user.id)
-        .single();
+        .maybeSingle();
 
-      if (deckError || !deckRecord) {
-        return new Response(
-          JSON.stringify({
-            error: "That deck could not be found for your account.",
-          }),
-          {
-            status: 404,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          },
-        );
+      if (deckError) {
+        console.error("[strategist] deck lookup failed:", deckError.message);
+        return jsonError(503, {
+          error: "Strategist could not load your deck right now. Try again.",
+          code: "deck_lookup_failed",
+        });
+      }
+      if (!deckRecord) {
+        return deckNotFound();
       }
 
       actualDeckId = deckRecord.id;
@@ -760,12 +778,20 @@ async function handleChatRequest(args: {
     );
 
     if (convError || !convId) {
-      throw new Error(
-        `Failed to get/create conversation: ${convError?.message || "Unknown"}`,
+      console.error(
+        "[strategist] get_or_create_conversation failed:",
+        convError?.message ?? "no id returned",
       );
+      return jsonError(503, {
+        error: "Strategist could not open your chat history right now. Try again.",
+        code: "conversation_unavailable",
+        cache_hit: false,
+        remaining_budget: guard.remainingBudget,
+      });
     }
 
-    const actualConversationId = conversationId || convId;
+    const actualConversationId =
+      isUuid(conversationId) ? conversationId : convId;
     const isNewConversation = !conversationId;
 
     if (guard.cacheHit) {
@@ -1149,7 +1175,9 @@ async function handleChatRequest(args: {
     }
 
     // Build deterministic DECK_MANIFEST, RELEVANT_CARD_TEXTS, and CANDIDATE_POOL blocks
-    const manifestBlock = formatDeckManifestForPrompt(manifest);
+    const manifestBlock = isRoleQuestion(userQuery, queryIntent)
+      ? `${formatDeckManifestForPrompt(manifest)}\n\n${formatDeckRolesForPrompt(buildDeckRoleBreakdown(manifest))}`
+      : formatDeckManifestForPrompt(manifest);
     const relevantCards = selectRelevantCardTexts({
       question: userQuery,
       intent: queryIntent,

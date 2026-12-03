@@ -95,9 +95,12 @@ export async function getEdgeBudgetStatus(
   const remainingBudget = Math.max(0, GROQ_UNCACHED_CALL_LIMIT - used);
   let resetAtIso: string | null = null;
   if (remainingBudget === 0 && rows.length > 0) {
-    const oldestMs = Date.parse(String(rows[0].created_at));
-    if (Number.isFinite(oldestMs)) {
-      resetAtIso = new Date(oldestMs + GROQ_CACHE_TTL_MS).toISOString();
+    // A slot frees once enough rows age out that fewer than `limit` remain, so
+    // with more than `limit` rows (concurrent calls) the oldest is not enough.
+    const freeingRow = rows[Math.max(0, used - GROQ_UNCACHED_CALL_LIMIT)];
+    const freeingMs = Date.parse(String(freeingRow.created_at));
+    if (Number.isFinite(freeingMs)) {
+      resetAtIso = new Date(freeingMs + GROQ_CACHE_TTL_MS).toISOString();
     }
   }
   return {
@@ -116,6 +119,48 @@ export async function remainingUncachedBudgetDb(
   return Math.max(0, GROQ_UNCACHED_CALL_LIMIT - used);
 }
 
+/**
+ * Two historical migrations create deck_assistant_cache with different payload
+ * columns (`suggestions` in 20260226, `result` in 20260318); both use
+ * `create table if not exists`, so the live column depends on apply order.
+ */
+type CachePayloadColumn = "suggestions" | "result";
+const CACHE_WRITE_SHAPES: CachePayloadColumn[][] = [
+  ["suggestions", "result"],
+  ["suggestions"],
+  ["result"],
+];
+let resolvedWriteShape: CachePayloadColumn[] | null = null;
+
+/** Test hook: forget the payload column shape learned from a previous write. */
+export function resetAdviceCacheShapeForTests(): void {
+  resolvedWriteShape = null;
+}
+
+interface PostgrestLikeError {
+  code?: string;
+  message: string;
+  details?: string | null;
+  hint?: string | null;
+}
+
+function isMissingColumnError(error: PostgrestLikeError): boolean {
+  return (
+    error.code === "PGRST204" ||
+    error.code === "42703" ||
+    /column .* (does not exist|could not be found)/i.test(error.message)
+  );
+}
+
+function logCacheError(op: "read" | "write", error: PostgrestLikeError): void {
+  console.error(`[strategist] cache ${op} failed:`, {
+    code: error.code ?? null,
+    message: error.message,
+    details: error.details ?? null,
+    hint: error.hint ?? null,
+  });
+}
+
 export async function readAdviceCache<T>(
   supabase: SupabaseClient,
   cacheKey: string,
@@ -124,43 +169,63 @@ export async function readAdviceCache<T>(
   const { deckHash, queryHash } = splitCacheKey(cacheKey);
   const { data, error } = await supabase
     .from("deck_assistant_cache")
-    .select("suggestions, created_at")
+    .select("*")
     .eq("deck_hash", deckHash)
     .eq("query_hash", queryHash)
     .maybeSingle();
 
-  if (error || !data?.suggestions) {
-    if (error) {
-      console.warn("[strategist] cache read failed:", error.message);
-    }
+  if (error) {
+    logCacheError("read", error);
+    return null;
+  }
+  const row = data as Record<string, unknown> | null;
+  const payload = row?.suggestions ?? row?.result;
+  if (!row || payload == null) {
     return null;
   }
 
-  const createdAt = new Date(data.created_at as string).getTime();
+  const createdAt = new Date(row.created_at as string).getTime();
   if (Number.isFinite(createdAt) && nowMs - createdAt > GROQ_CACHE_TTL_MS) {
     return null;
   }
-  return data.suggestions as T;
+  return payload as T;
 }
 
+/** Returns true when the row was stored. */
 export async function writeAdviceCache<T>(
   supabase: SupabaseClient,
   cacheKey: string,
   response: T,
-): Promise<void> {
+): Promise<boolean> {
   const { deckHash, queryHash } = splitCacheKey(cacheKey);
-  const { error } = await supabase.from("deck_assistant_cache").upsert(
-    {
+  const payload = response as unknown as Record<string, unknown>;
+  const shapes = resolvedWriteShape ? [resolvedWriteShape] : CACHE_WRITE_SHAPES;
+
+  for (const shape of shapes) {
+    const row: Record<string, unknown> = {
       deck_hash: deckHash,
       query_hash: queryHash,
-      suggestions: response as unknown as Record<string, unknown>,
       created_at: new Date().toISOString(),
-    },
-    { onConflict: "deck_hash,query_hash" },
-  );
-  if (error) {
-    console.warn("[strategist] cache write failed:", error.message);
+    };
+    for (const column of shape) row[column] = payload;
+
+    const { error } = await supabase
+      .from("deck_assistant_cache")
+      .upsert(row, { onConflict: "deck_hash,query_hash" });
+    if (!error) {
+      resolvedWriteShape = shape;
+      return true;
+    }
+    if (!isMissingColumnError(error)) {
+      logCacheError("write", error);
+      return false;
+    }
   }
+  resolvedWriteShape = null;
+  console.error(
+    "[strategist] cache write failed: deck_assistant_cache has neither a `suggestions` nor a `result` column",
+  );
+  return false;
 }
 
 export async function evaluateEdgeStrategistCall<T>(

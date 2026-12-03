@@ -199,6 +199,9 @@ export function useDeckAssistantChat({
         const keepRefusedLock =
           status.remainingBudget === 0 && Boolean(readStoredBudget()?.refusedLocked);
         setIsBudgetLocked(keepRefusedLock);
+        if (!keepRefusedLock && !readStoredCooldown()) {
+          setLockScope(null);
+        }
         writeStoredBudget({
           remainingBudget: status.remainingBudget,
           resetAtIso: status.resetAtIso,
@@ -213,6 +216,40 @@ export function useDeckAssistantChat({
       cancelled = true;
     };
   }, [isAuthenticated]);
+
+  // Re-check the server once the rolling 24h window frees a slot, so an open tab unlocks.
+  useEffect(() => {
+    if (!isAuthenticated || !isBudgetLocked || !resetAtIso) return;
+    const resetMs = Date.parse(resetAtIso);
+    if (!Number.isFinite(resetMs)) return;
+    // setTimeout overflows past ~24.8 days; the window is 24h so clamp defensively.
+    const delayMs = Math.min(Math.max(0, resetMs - Date.now()) + 1000, 2_147_000_000);
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      getStrategistBudgetStatus()
+        .then((status) => {
+          if (cancelled || !status) return;
+          setRemainingBudget(status.remainingBudget);
+          setResetAtIso(status.resetAtIso);
+          if (status.remainingBudget > 0) {
+            setIsBudgetLocked(false);
+            setLockScope(null);
+          }
+          writeStoredBudget({
+            remainingBudget: status.remainingBudget,
+            resetAtIso: status.resetAtIso,
+            refusedLocked: status.remainingBudget === 0,
+          });
+        })
+        .catch(() => {
+          // Next reload or send re-checks the budget
+        });
+    }, delayMs);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
+  }, [isAuthenticated, isBudgetLocked, resetAtIso]);
 
   // Live countdown ticker for upstream Groq cooldown/daily_cap
   useEffect(() => {

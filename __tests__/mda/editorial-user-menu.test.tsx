@@ -64,8 +64,25 @@ describe("EditorialUserMenu", () => {
     expect(await screen.findByText("duelist@example.com")).toBeInTheDocument();
     const help = screen.getByRole("menuitem", { name: /help/i });
     expect(help).not.toHaveAttribute("data-disabled");
+    sessionStorage.setItem(
+      "mda.live-deck.v1",
+      JSON.stringify({
+        version: 1,
+        isDirty: false,
+        currentDeck: {
+          id: "deck-1",
+          name: "Blue-Eyes",
+          mainDeck: [],
+          extraDeck: [],
+          sideDeck: [],
+          deckFormat: "Master Duel",
+        },
+      }),
+    );
     await user.click(screen.getByRole("menuitem", { name: /logout/i }));
     expect(mockSignOut).toHaveBeenCalledTimes(1);
+    // The reload after sign-out must not restore the signed-in deck.
+    expect(sessionStorage.getItem("mda.live-deck.v1")).toBeNull();
 
     await user.click(trigger);
     await user.click(await screen.findByRole("menuitem", { name: /help/i }));

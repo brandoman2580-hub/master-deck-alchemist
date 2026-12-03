@@ -8,6 +8,7 @@ import { createClient } from "@/utils/supabase/client";
 import { HelpDialog } from "@/components/mda/help/help-dialog";
 import { MdaGlassPopover } from "@/components/mda/glass-popover";
 import { cn } from "@/lib/utils";
+import { clearSignedInDeckState } from "@/lib/deck/clear-signed-in-deck-state";
 
 const supabase = createClient();
 
@@ -110,6 +111,7 @@ export function UserMenu(): ReactNode {
 
   const handleLogout = async (): Promise<void> => {
     await supabase.auth.signOut();
+    clearSignedInDeckState();
     setDropdownOpen(false);
     globalThis.location.reload();
   };

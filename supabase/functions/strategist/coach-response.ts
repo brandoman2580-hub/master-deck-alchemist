@@ -16,6 +16,8 @@ import type { FactsEnvelope } from "../_shared/engine/types.ts";
 import {
   EvidenceIds,
   evidenceHintsForQaFocus,
+  clampAnswerAtBoundary,
+  DeckCoachResponseSchema,
   mergeCoachRedirectHint,
   parseDeckCoachResponse,
   resolveWorkshopTabRedirect,
@@ -78,6 +80,7 @@ DECK & CARD GROUNDING RULES (critical):
 5. For vague improvement requests (e.g. "make it better"): give concrete, deck-grounded observations and suggestions from DECK_MANIFEST / CANDIDATE_POOL, then end with one focused clarifying question (e.g. going-first vs going-second preference or budget/engine direction).
 6. Only recommend out-of-deck additions from CANDIDATE_POOL (all are verified real cards legal for the deck's format and not currently in the deck). Never invent names; respect REJECTED_INVENTED_OR_UNKNOWN_NAMES and BAN_STATUS (forbidden = do not recommend).
 7. Every card you recommend adding MUST be named verbatim in your "answer" prose — the interactive Add cards shown to the user are derived directly from the CANDIDATE_POOL cards you name in "answer".
+8. When DECK_ROLES is present, any list of starters, extenders, or hand traps must match it exactly. Never list a Normal Monster or an Extra Deck monster as a starter, and never list a Spell as a hand trap.
 
 ENFORCEMENT RULES:
 - Trace claims via evidenceIds in the JSON evidence array only — never inside "answer" prose.
@@ -90,7 +93,7 @@ ENFORCEMENT RULES:
 JSON SCHEMA:
 {
   "mode": "qa" | "tune_copies" | "discover_synergy" | "optimize",
-  "answer": string (1-2400 chars, professional competitive language),
+  "answer": string (1-6000 chars, professional competitive language; always finish your last sentence),
   "confidence": "high" | "medium" | "low",
   "limitations": string[],
   "evidence": [{ "claim": string, "evidenceIds": string[] }],
@@ -286,9 +289,11 @@ function fallbackCoachResponse(
       : "Combo graph thin for the target bridge — do not invent lines.";
     return {
       mode,
-      answer: stripEngineerMetrics(
-        `${cutLine} ${techLine} ${comboLine} ${consistencyBlurb}`,
-      ).slice(0, 2400),
+      answer: clampAnswerAtBoundary(
+        stripEngineerMetrics(
+          `${cutLine} ${techLine} ${comboLine} ${consistencyBlurb}`,
+        ),
+      ),
       confidence: topVariants.length || topSyn.length ? "medium" : "low",
       limitations: [
         "Optimize combines ratio sims + mechanical retrieval — not a full rebuild.",
@@ -681,7 +686,9 @@ Return only the DeckCoachResponse JSON for this mode. Use exact copy counts from
         { role: "user", content: userContent },
       ],
       temperature: 0.2,
-      maxTokens: 2200,
+      // gpt-oss reasoning tokens share this budget; 2200 cut long JSON answers short.
+      // Groq counts max_tokens toward the per-minute token check, so keep headroom modest.
+      maxTokens: 4000,
     });
     const parsed = extractJson(raw);
     const coach = parseDeckCoachResponse(parsed);
@@ -697,28 +704,36 @@ Return only the DeckCoachResponse JSON for this mode. Use exact copy counts from
         question,
       });
     }
-    if (parsed && typeof parsed === "object" && "answer" in parsed) {
-      // Prefer deterministic mode-aware fallback over a hardcoded consistency stub.
-      // Schema-repaired answers previously always claimed opening consistency.
+    const modelAnswer =
+      parsed && typeof parsed === "object" && "answer" in parsed
+        ? String((parsed as { answer: unknown }).answer ?? "").trim()
+        : "";
+    if (modelAnswer) {
+      // Keep the model's prose; fill evidence/tuning from the deterministic fallback.
+      console.warn(
+        "[strategist] coach JSON failed schema; keeping model answer",
+        DeckCoachResponseSchema.safeParse(parsed).error?.issues
+          .slice(0, 5)
+          .map((i) => `${i.path.join(".")}: ${i.message}`),
+      );
+      const fallback = fallbackCoachResponse(
+        mode,
+        facts,
+        question,
+        variants,
+        retrieved,
+        conditions,
+        intent,
+        mainDeckSize,
+      );
       return finalizeCoach({
         coach: {
-          ...fallbackCoachResponse(
-            mode,
-            facts,
-            question,
-            variants,
-            retrieved,
-            conditions,
-            intent,
-            mainDeckSize,
-          ),
-          answer: String((parsed as { answer: unknown }).answer).slice(0, 2400),
-          limitations: [
-            "Model output required schema repair.",
-            ...(mode === "discover_synergy" || mode === "optimize"
+          ...fallback,
+          answer: clampAnswerAtBoundary(modelAnswer),
+          limitations:
+            mode === "discover_synergy" || mode === "optimize"
               ? ["Server-filled synergies remain authoritative."]
-              : []),
-          ],
+              : [],
         },
         mode,
         facts,

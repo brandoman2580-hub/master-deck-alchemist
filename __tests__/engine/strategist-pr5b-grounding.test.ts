@@ -428,7 +428,7 @@ describe("PR5b Strategist grounding", () => {
     expect(hookSrc).toContain("buildLiveDeckSnapshot(currentDeck)");
   });
 
-  it("verifies edge functions use service_role for budget/cache, `suggestions` column, and CORS OPTIONS on recommendation-feedback", () => {
+  it("verifies edge functions use service_role for budget/cache, both cache payload columns, and CORS OPTIONS on recommendation-feedback", () => {
     const strategistSrc = readFileSync(
       join(process.cwd(), "supabase/functions/strategist/index.ts"),
       "utf8",
@@ -444,8 +444,9 @@ describe("PR5b Strategist grounding", () => {
       join(process.cwd(), "supabase/functions/strategist/guardrail-store.ts"),
       "utf8",
     );
-    expect(storeSrc).toContain('.select("suggestions, created_at")');
-    expect(storeSrc).toContain("suggestions: response");
+    // Live deck_assistant_cache may carry `suggestions` or `result` (two migrations).
+    expect(storeSrc).toContain('row?.suggestions ?? row?.result');
+    expect(storeSrc).toContain('["suggestions", "result"]');
 
     const feedbackSrc = readFileSync(
       join(

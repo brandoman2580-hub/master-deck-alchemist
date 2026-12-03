@@ -4,6 +4,11 @@
  * texts, candidate pool diversity, and prose↔CTA alignment.
  */
 
+import {
+  detectHeuristicRoleSlugs,
+  isExtraDeckMonsterType,
+} from "../_shared/engine/card-role-heuristics.ts";
+
 const RoleFlags = {
   STARTER: 1 << 0,
   ONE_CARD_COMBO: 1 << 1,
@@ -321,6 +326,81 @@ export function formatDeckManifestForPrompt(
   }
 
   return lines.join("\n");
+}
+
+export interface DeckRoleBreakdown {
+  starters: ManifestEntry[];
+  extenders: ManifestEntry[];
+  handTraps: ManifestEntry[];
+  boardBreakers: ManifestEntry[];
+  /** Main Deck cards whose text has no starter, extender, or hand-trap effect. */
+  other: ManifestEntry[];
+  /** Extra Deck monsters; listed separately because they can never open a hand. */
+  extraDeck: ManifestEntry[];
+}
+
+/**
+ * Per-card role lists from each card's database type and text. Only Main Deck
+ * cards can be starters, extenders, or hand traps.
+ */
+export function buildDeckRoleBreakdown(manifest: DeckManifest): DeckRoleBreakdown {
+  const breakdown: DeckRoleBreakdown = {
+    starters: [],
+    extenders: [],
+    handTraps: [],
+    boardBreakers: [],
+    other: [],
+    extraDeck: [...manifest.extra],
+  };
+  for (const entry of manifest.main) {
+    if (isExtraDeckMonsterType(entry.type)) {
+      breakdown.extraDeck.push(entry);
+      continue;
+    }
+    const slugs = detectHeuristicRoleSlugs({ type: entry.type, desc: entry.desc });
+    if (slugs.includes("starter")) breakdown.starters.push(entry);
+    if (slugs.includes("extender")) breakdown.extenders.push(entry);
+    if (slugs.includes("hand_trap")) breakdown.handTraps.push(entry);
+    if (slugs.includes("board_breaker")) breakdown.boardBreakers.push(entry);
+    if (
+      !slugs.includes("starter") &&
+      !slugs.includes("extender") &&
+      !slugs.includes("hand_trap")
+    ) {
+      breakdown.other.push(entry);
+    }
+  }
+  return breakdown;
+}
+
+const ROLE_QUESTION_RE =
+  /\b(starters?|extenders?|hand\s*traps?|hts?|roles?|openers?|interruptions?|board\s*breakers?)\b/i;
+
+export function isRoleQuestion(question: string, intent: QueryIntent): boolean {
+  return (
+    intent === "hand_traps" ||
+    intent === "starters_consistency" ||
+    intent === "extenders" ||
+    ROLE_QUESTION_RE.test(question)
+  );
+}
+
+export function formatDeckRolesForPrompt(breakdown: DeckRoleBreakdown): string {
+  const list = (entries: ManifestEntry[]): string => {
+    if (entries.length === 0) return "none";
+    const copies = entries.reduce((sum, e) => sum + e.count, 0);
+    return `${copies} copies — ${entries.map((e) => `${e.name} x${e.count}`).join("; ")}`;
+  };
+  return [
+    "# DECK_ROLES (computed in code from each card's database type and text — authoritative)",
+    "When asked which cards are starters, extenders, or hand traps, use these lists exactly. Do not move a card into a list it is not in. Extra Deck monsters are never starters, extenders, or hand traps. Spells are never hand traps.",
+    `- Starters: ${list(breakdown.starters)}`,
+    `- Extenders: ${list(breakdown.extenders)}`,
+    `- Hand traps: ${list(breakdown.handTraps)}`,
+    `- Board breakers: ${list(breakdown.boardBreakers)}`,
+    `- Main Deck cards with no starter/extender/hand-trap text (payoffs, bosses, other spells/traps): ${list(breakdown.other)}`,
+    `- Extra Deck (summoned during combos, never in the opening hand): ${list(breakdown.extraDeck)}`,
+  ].join("\n");
 }
 
 export function classifyQueryIntent(question: string): QueryIntent {
