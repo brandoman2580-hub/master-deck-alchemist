@@ -86,22 +86,33 @@ Deno.test("writeAdviceCache stores rows when the live table uses `suggestions`",
   assertEquals(await readAdviceCache(fake.client, KEY, Date.now()), PAYLOAD);
 });
 
-Deno.test("writeAdviceCache falls back to `result` when the live table lacks `suggestions`", async () => {
+Deno.test("writeAdviceCache writes `result` first for the live schema and reuses it", async () => {
   resetAdviceCacheShapeForTests();
   const fake = fakeCacheClient(
     ["id", "deck_hash", "query_hash", "result", "created_at"],
     ["deck_hash", "query_hash", "result"],
   );
   assertEquals(await writeAdviceCache(fake.client, KEY, PAYLOAD), true);
+  assertEquals(fake.upsertAttempts.length, 1);
   assertEquals(fake.rows.length, 1);
   assertEquals(fake.rows[0].result, PAYLOAD);
   assertEquals(await readAdviceCache(fake.client, KEY, Date.now()), PAYLOAD);
 
-  // Learned shape is reused: the second write needs a single round trip.
   const before = fake.upsertAttempts.length;
   await writeAdviceCache(fake.client, KEY, { ...PAYLOAD, answer: "v2" });
   assertEquals(fake.upsertAttempts.length - before, 1);
   assertEquals(fake.rows.length, 1);
+});
+
+Deno.test("writeAdviceCache falls back to `suggestions` on a legacy table without `result`", async () => {
+  resetAdviceCacheShapeForTests();
+  const fake = fakeCacheClient(
+    ["deck_hash", "query_hash", "suggestions", "created_at"],
+    ["deck_hash", "query_hash", "suggestions"],
+  );
+  assertEquals(await writeAdviceCache(fake.client, KEY, PAYLOAD), true);
+  assertEquals(fake.rows[0].suggestions, PAYLOAD);
+  assertEquals(await readAdviceCache(fake.client, KEY, Date.now()), PAYLOAD);
 });
 
 Deno.test("writeAdviceCache fills both payload columns when both are NOT NULL", async () => {

@@ -123,12 +123,14 @@ export async function remainingUncachedBudgetDb(
  * Two historical migrations create deck_assistant_cache with different payload
  * columns (`suggestions` in 20260226, `result` in 20260318); both use
  * `create table if not exists`, so the live column depends on apply order.
+ * The live project has `result` (jsonb NOT NULL) and no `suggestions`, so
+ * `result` is tried first; `suggestions` stays as a fallback for older databases.
  */
 type CachePayloadColumn = "suggestions" | "result";
 const CACHE_WRITE_SHAPES: CachePayloadColumn[][] = [
-  ["suggestions", "result"],
-  ["suggestions"],
   ["result"],
+  ["suggestions"],
+  ["suggestions", "result"],
 ];
 let resolvedWriteShape: CachePayloadColumn[] | null = null;
 
@@ -144,10 +146,11 @@ interface PostgrestLikeError {
   hint?: string | null;
 }
 
-function isMissingColumnError(error: PostgrestLikeError): boolean {
+function isShapeMismatchError(error: PostgrestLikeError): boolean {
   return (
     error.code === "PGRST204" ||
     error.code === "42703" ||
+    error.code === "23502" ||
     /column .* (does not exist|could not be found)/i.test(error.message)
   );
 }
@@ -216,7 +219,7 @@ export async function writeAdviceCache<T>(
       resolvedWriteShape = shape;
       return true;
     }
-    if (!isMissingColumnError(error)) {
+    if (!isShapeMismatchError(error)) {
       logCacheError("write", error);
       return false;
     }

@@ -446,7 +446,7 @@ describe("PR5b Strategist grounding", () => {
     );
     // Live deck_assistant_cache may carry `suggestions` or `result` (two migrations).
     expect(storeSrc).toContain('row?.suggestions ?? row?.result');
-    expect(storeSrc).toContain('["suggestions", "result"]');
+    expect(storeSrc).toContain('["result"],');
 
     const feedbackSrc = readFileSync(
       join(
