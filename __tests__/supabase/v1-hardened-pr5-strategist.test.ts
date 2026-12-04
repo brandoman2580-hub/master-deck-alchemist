@@ -27,3 +27,35 @@ describe("v1 Hardened PR5 strategist_call_log migration", () => {
     expect(sql).not.toMatch(/drop table.*decks/i);
   });
 });
+
+describe("T-19 drop unique_deck_conversation migration", () => {
+  const createSql = readMigration(
+    "20261204220000_create_strategist_conversation.sql",
+  );
+  const dropUniqueSql = readMigration(
+    "20261204230000_drop_unique_deck_conversation.sql",
+  );
+
+  it("defines always-create create_strategist_conversation", () => {
+    expect(createSql).toMatch(
+      /create or replace function public\.create_strategist_conversation/i,
+    );
+    expect(createSql).toMatch(/insert into public\.chatbot_conversations/i);
+  });
+
+  it("drops unique_deck_conversation so multiple threads per deck+user are allowed", () => {
+    expect(dropUniqueSql).toMatch(
+      /drop constraint if exists unique_deck_conversation/i,
+    );
+    expect(dropUniqueSql).toMatch(
+      /drop index if exists public\.unique_deck_conversation/i,
+    );
+    expect(dropUniqueSql).toMatch(
+      /create or replace function public\.create_strategist_conversation/i,
+    );
+    expect(dropUniqueSql).toContain("p_conversation_id");
+    expect(dropUniqueSql).not.toMatch(
+      /create unique index.*unique_deck_conversation/i,
+    );
+  });
+});

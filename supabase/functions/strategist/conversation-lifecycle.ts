@@ -1,10 +1,12 @@
 /**
  * Conversation lifecycle helpers for Strategist chat.
  *
- * Bug fixed (T-19): calling get_or_create_conversation when the client starts a
- * "New Conversation" (no conversation_id) reused the deck's latest thread
- * (`ORDER BY updated_at DESC LIMIT 1`) and appended new turns into it.
- * New threads must always insert a fresh row.
+ * T-19: "New Conversation" must insert a fresh chatbot_conversations row.
+ * Never call get_or_create_conversation for a brand-new thread — that RPC
+ * reuses the latest deck+user row (ORDER BY updated_at DESC LIMIT 1).
+ *
+ * Also requires the unique_deck_conversation (deck_id, user_id) index to be
+ * dropped; otherwise every second-thread insert fails with a unique violation.
  */
 
 // deno-lint-ignore no-explicit-any
@@ -42,7 +44,6 @@ async function fingerprintSnapshot(
   } catch {
     // fall through
   }
-  // Stable enough fallback if the RPC arg names differ — NOT NULL column needs a value.
   return `snap:${JSON.stringify(deckSnapshot).length}`;
 }
 
@@ -54,7 +55,7 @@ async function insertConversation(
     userId: string;
     deckSnapshot: Record<string, unknown>;
   },
-): Promise<string | null> {
+): Promise<{ id: string | null; errorMessage?: string }> {
   const fingerprint = await fingerprintSnapshot(supabase, args.deckSnapshot);
   const row: Record<string, unknown> = {
     deck_id: args.deckId,
@@ -70,14 +71,80 @@ async function insertConversation(
     .select("id")
     .single();
   if (!error && data?.id && isUuid(data.id)) {
-    return data.id;
+    return { id: data.id };
   }
-  return null;
+  return {
+    id: null,
+    errorMessage: error?.message ? String(error.message) : undefined,
+  };
+}
+
+async function createViaRpc(
+  supabase: ConversationClient,
+  args: {
+    id?: string;
+    deckId: string;
+    userId: string;
+    deckSnapshot: Record<string, unknown>;
+  },
+): Promise<{ id: string | null; errorMessage?: string }> {
+  const payload: Record<string, unknown> = {
+    p_deck_id: args.deckId,
+    p_user_id: args.userId,
+    p_deck_snapshot: args.deckSnapshot,
+  };
+  if (args.id) {
+    payload.p_conversation_id = args.id;
+  }
+
+  const { data, error } = await supabase.rpc(
+    "create_strategist_conversation",
+    payload,
+  );
+  if (!error && isUuid(data)) {
+    return { id: data };
+  }
+
+  // Older 3-arg overload (no p_conversation_id) — still creates a fresh row.
+  if (args.id && error) {
+    const retry = await supabase.rpc("create_strategist_conversation", {
+      p_deck_id: args.deckId,
+      p_user_id: args.userId,
+      p_deck_snapshot: args.deckSnapshot,
+    });
+    if (!retry.error && isUuid(retry.data)) {
+      return { id: retry.data };
+    }
+    return {
+      id: null,
+      errorMessage: retry.error?.message
+        ? String(retry.error.message)
+        : error?.message
+          ? String(error.message)
+          : undefined,
+    };
+  }
+
+  return {
+    id: null,
+    errorMessage: error?.message ? String(error.message) : undefined,
+  };
+}
+
+function isUniqueViolation(message: string | undefined): boolean {
+  if (!message) return false;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("unique_deck_conversation") ||
+    lower.includes("duplicate key") ||
+    lower.includes("unique constraint")
+  );
 }
 
 /**
  * Resolve the conversation id for this chat turn.
- * - Valid client conversation_id → reuse (ensure row exists for client-minted ids)
+ * - Valid client conversation_id that already exists → reuse
+ * - Valid client conversation_id that does not exist → create with that id
  * - Missing conversation_id → ALWAYS create a new conversation (never reuse latest)
  */
 export async function resolveStrategistConversation(
@@ -101,58 +168,36 @@ export async function resolveStrategistConversation(
     if (existing?.id && isUuid(existing.id)) {
       return { conversationId: existing.id, isNew: false };
     }
-
-    const createdWithId = await insertConversation(supabase, {
-      id: requested,
-      deckId: args.deckId,
-      userId: args.userId,
-      deckSnapshot: args.deckSnapshot,
-    });
-    if (createdWithId) {
-      return { conversationId: createdWithId, isNew: true };
-    }
   }
 
-  // Prefer dedicated always-create RPC when present.
-  const { data: createdRpc, error: createErr } = await supabase.rpc(
-    "create_strategist_conversation",
-    {
-      p_deck_id: args.deckId,
-      p_user_id: args.userId,
-      p_deck_snapshot: args.deckSnapshot,
-    },
-  );
-  if (!createErr && isUuid(createdRpc)) {
-    return { conversationId: createdRpc, isNew: true };
-  }
-
-  const inserted = await insertConversation(supabase, {
+  const createdRpc = await createViaRpc(supabase, {
+    id: requested,
     deckId: args.deckId,
     userId: args.userId,
     deckSnapshot: args.deckSnapshot,
   });
-  if (inserted) {
-    return { conversationId: inserted, isNew: true };
+  if (createdRpc.id) {
+    return { conversationId: createdRpc.id, isNew: true };
   }
 
-  // Absolute last resort for continuing an *existing* requested id only.
-  // Never call get_or_create when starting a brand-new thread — that piles history.
-  if (requested) {
-    const { data: legacyId, error: legacyErr } = await supabase.rpc(
-      "get_or_create_conversation",
-      {
-        p_deck_id: args.deckId,
-        p_user_id: args.userId,
-        p_deck_snapshot: args.deckSnapshot,
-      },
-    );
-    if (!legacyErr && isUuid(legacyId)) {
-      return { conversationId: requested, isNew: false };
-    }
+  const inserted = await insertConversation(supabase, {
+    id: requested,
+    deckId: args.deckId,
+    userId: args.userId,
+    deckSnapshot: args.deckSnapshot,
+  });
+  if (inserted.id) {
+    return { conversationId: inserted.id, isNew: true };
   }
+
+  const detail = createdRpc.errorMessage || inserted.errorMessage || "";
+  const uniqueHint = isUniqueViolation(detail)
+    ? " Database still has unique_deck_conversation on (deck_id, user_id) — apply migration 20261204230000_drop_unique_deck_conversation."
+    : "";
 
   throw new Error(
-    "Could not open a new Strategist conversation. Apply create_strategist_conversation migration or allow inserts on chatbot_conversations." +
-      (createErr?.message ? ` (${createErr.message})` : ""),
+    "Could not open a new Strategist conversation. Apply create_strategist_conversation + drop unique_deck_conversation migrations, or allow inserts on chatbot_conversations." +
+      (detail ? ` (${detail})` : "") +
+      uniqueHint,
   );
 }

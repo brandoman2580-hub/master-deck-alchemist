@@ -1,6 +1,7 @@
 import {
   assertEquals,
   assertRejects,
+  assertStringIncludes,
 } from "https://deno.land/std@0.208.0/assert/mod.ts";
 import {
   resolveStrategistConversation,
@@ -23,6 +24,7 @@ Deno.test("shouldCreateNewConversation is false for a valid UUID", () => {
 function makeClient(opts: {
   existingIds?: Set<string>;
   insertIds?: string[];
+  insertError?: string | null;
   createRpcId?: string | null;
   createRpcError?: string | null;
   legacyId?: string | null;
@@ -35,17 +37,27 @@ function makeClient(opts: {
 
   return {
     stats: () => ({ createCalls, legacyCalls, insertAttempts }),
-    rpc: async (fn: string, _args: Record<string, unknown>) => {
+    rpc: async (fn: string, args: Record<string, unknown>) => {
       if (fn === "create_strategist_conversation") {
         createCalls += 1;
         if (opts.createRpcError) {
           return { data: null, error: { message: opts.createRpcError } };
         }
-        return { data: opts.createRpcId ?? null, error: null };
+        const id =
+          (typeof args.p_conversation_id === "string"
+            ? args.p_conversation_id
+            : null) ??
+          opts.createRpcId ??
+          null;
+        if (id) existing.add(id);
+        return { data: id, error: null };
       }
       if (fn === "get_or_create_conversation") {
         legacyCalls += 1;
         return { data: opts.legacyId ?? null, error: null };
+      }
+      if (fn === "generate_deck_fingerprint") {
+        return { data: "fp-test", error: null };
       }
       return { data: null, error: { message: `unknown rpc ${fn}` } };
     },
@@ -62,6 +74,9 @@ function makeClient(opts: {
         select: (_cols: string) => ({
           single: async () => {
             insertAttempts += 1;
+            if (opts.insertError) {
+              return { data: null, error: { message: opts.insertError } };
+            }
             const next = insertQueue.shift();
             if (!next) {
               return { data: null, error: { message: "insert failed" } };
@@ -105,9 +120,10 @@ Deno.test("resolveStrategistConversation creates a new conversation when id is o
   assertEquals(client.stats().legacyCalls, 0);
 });
 
-Deno.test("resolveStrategistConversation refuses legacy get_or_create for brand-new threads", async () => {
+Deno.test("resolveStrategistConversation never calls get_or_create for brand-new threads", async () => {
   const client = makeClient({
     createRpcError: "function not found",
+    insertError: "insert failed",
     legacyId: "990e8400-e29b-41d4-a716-446655440444",
   });
   await assertRejects(
@@ -126,7 +142,7 @@ Deno.test("resolveStrategistConversation refuses legacy get_or_create for brand-
 
 Deno.test("resolveStrategistConversation inserts client-minted ids that do not exist yet", async () => {
   const minted = "aa0e8400-e29b-41d4-a716-446655440555";
-  const client = makeClient({ insertIds: [minted] });
+  const client = makeClient({ createRpcId: minted });
   const result = await resolveStrategistConversation(client, {
     conversationId: minted,
     deckId: "550e8400-e29b-41d4-a716-446655440000",
@@ -135,5 +151,48 @@ Deno.test("resolveStrategistConversation inserts client-minted ids that do not e
   });
   assertEquals(result.conversationId, minted);
   assertEquals(result.isNew, true);
-  assertEquals(client.stats().insertAttempts > 0, true);
+  assertEquals(client.stats().createCalls, 1);
+  assertEquals(client.stats().legacyCalls, 0);
+});
+
+Deno.test("resolveStrategistConversation can create a second thread for the same deck+user", async () => {
+  const first = "bb0e8400-e29b-41d4-a716-446655440666";
+  const second = "cc0e8400-e29b-41d4-a716-446655440777";
+  const client = makeClient({
+    existingIds: new Set([first]),
+    createRpcId: second,
+  });
+  const result = await resolveStrategistConversation(client, {
+    conversationId: second,
+    deckId: "550e8400-e29b-41d4-a716-446655440000",
+    userId: "770e8400-e29b-41d4-a716-446655440222",
+    deckSnapshot: { main: [], extra: [], side: [] },
+  });
+  assertEquals(result.conversationId, second);
+  assertEquals(result.isNew, true);
+  assertEquals(result.conversationId === first, false);
+  assertEquals(client.stats().legacyCalls, 0);
+});
+
+Deno.test("resolveStrategistConversation surfaces unique_deck_conversation failures", async () => {
+  const minted = "dd0e8400-e29b-41d4-a716-446655440888";
+  const client = makeClient({
+    createRpcError:
+      'duplicate key value violates unique constraint "unique_deck_conversation"',
+    insertError:
+      'duplicate key value violates unique constraint "unique_deck_conversation"',
+    legacyId: "ee0e8400-e29b-41d4-a716-446655440999",
+  });
+  const err = await assertRejects(
+    () =>
+      resolveStrategistConversation(client, {
+        conversationId: minted,
+        deckId: "550e8400-e29b-41d4-a716-446655440000",
+        userId: "770e8400-e29b-41d4-a716-446655440222",
+        deckSnapshot: { main: [], extra: [], side: [] },
+      }),
+    Error,
+  );
+  assertStringIncludes(String(err), "unique_deck_conversation");
+  assertEquals(client.stats().legacyCalls, 0);
 });

@@ -405,6 +405,58 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
     ).toBeNull();
   });
 
+  it("mints a fresh conversation UUID after New Conversation instead of reusing the prior thread (T-19)", async () => {
+    const priorConv = "770e8400-e29b-41d4-a716-446655440002";
+    const mintedConv = "880e8400-e29b-41d4-a716-446655440003";
+    const onConversationChange = jest.fn();
+    const uuidSpy = jest
+      .spyOn(globalThis.crypto, "randomUUID")
+      .mockReturnValue(mintedConv);
+
+    mockSendChatMessage.mockResolvedValueOnce({
+      type: "coach",
+      answer: "Your Extra Deck has 15 cards.",
+      conversation_id: mintedConv,
+      remaining_budget: 4,
+      cache_hit: false,
+    });
+
+    try {
+      const setMessages = jest.fn();
+      const { result } = renderHook(() =>
+        useDeckAssistantChat({
+          currentDeck: LIVE_DECK,
+          deckFormat: "Master Duel",
+          conversationId: undefined,
+          isAuthenticated: true,
+          onConversationChange,
+          saveDeck: jest.fn().mockResolvedValue(LIVE_DECK.id),
+        }),
+      );
+
+      await act(async () => {
+        await result.current.sendMessage(
+          "How many Extra Deck cards do I have?",
+          setMessages,
+        );
+      });
+
+      expect(mockSendChatMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversationId: mintedConv,
+        }),
+      );
+      expect(onConversationChange).toHaveBeenCalledWith(mintedConv);
+      const sentIds = mockSendChatMessage.mock.calls.map(
+        (call) => (call[0] as { conversationId?: string }).conversationId,
+      );
+      expect(sentIds).not.toContain(priorConv);
+      expect(sentIds).toContain(mintedConv);
+    } finally {
+      uuidSpy.mockRestore();
+    }
+  });
+
   it("posts telemetry feedback to the recommendation-feedback Edge Function with Bearer auth", async () => {
     const origUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const origFetch = global.fetch;
