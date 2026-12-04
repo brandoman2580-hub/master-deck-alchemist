@@ -1,7 +1,11 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  commitUncachedEdgeCall,
+  evaluateEdgeStrategistCall,
   getEdgeBudgetStatus,
+  isUnlimitedUser,
+  parseUnlimitedUserIds,
   readAdviceCache,
   resetAdviceCacheShapeForTests,
   writeAdviceCache,
@@ -233,4 +237,185 @@ Deno.test("getEdgeBudgetStatus waits for enough rows to age out when over the li
   assertEquals(status.remainingBudget, 0);
   // Six calls: the first two must expire before a slot opens.
   assertEquals(status.resetAtIso, "2026-12-03T20:00:00.000Z");
+  assertEquals(status.unlimited, false);
+});
+
+function fakeGuardrailClient(opts: {
+  callLogByUser: Record<string, string[]>;
+  cacheRows?: Row[];
+}) {
+  const cacheRows = opts.cacheRows ?? [];
+  const insertedCalls: Row[] = [];
+  const client = {
+    from(table: string) {
+      if (table === "strategist_call_log") {
+        const filters: { user_id?: string; gte?: string } = {};
+        let headCount = false;
+        const builder = {
+          select(_cols?: string, selOpts?: { count?: string; head?: boolean }) {
+            headCount = Boolean(selOpts?.head);
+            return builder;
+          },
+          eq(col: string, val: string) {
+            if (col === "user_id") filters.user_id = val;
+            return builder;
+          },
+          gte(_col: string, val: string) {
+            filters.gte = val;
+            const list = (opts.callLogByUser[filters.user_id ?? ""] ?? [])
+              .filter((t) => t >= val)
+              .sort();
+            if (headCount) {
+              return Promise.resolve({ count: list.length, error: null });
+            }
+            return {
+              order() {
+                return Promise.resolve({
+                  data: list.map((t) => ({ created_at: t })),
+                  error: null,
+                });
+              },
+            };
+          },
+          insert(row: Row) {
+            insertedCalls.push(row);
+            const uid = String(row.user_id ?? "");
+            opts.callLogByUser[uid] ??= [];
+            opts.callLogByUser[uid].push(String(row.created_at));
+            return Promise.resolve({ error: null });
+          },
+        };
+        return builder;
+      }
+      if (table === "deck_assistant_cache") {
+        return {
+          select() {
+            const filters: Row = {};
+            const builder = {
+              eq(col: string, val: unknown) {
+                filters[col] = val;
+                return builder;
+              },
+              maybeSingle() {
+                const hit = cacheRows.find((r) =>
+                  Object.entries(filters).every(([k, v]) => r[k] === v)
+                );
+                return Promise.resolve({ data: hit ?? null, error: null });
+              },
+            };
+            return builder;
+          },
+          upsert(row: Row) {
+            cacheRows.push(row);
+            return Promise.resolve({ error: null });
+          },
+        };
+      }
+      throw new Error(`Unexpected table ${table}`);
+    },
+  };
+  return {
+    client: client as unknown as SupabaseClient,
+    insertedCalls,
+    cacheRows,
+  };
+}
+
+Deno.test("parseUnlimitedUserIds defaults to empty and parses trimmed case-insensitive CSV", () => {
+  assertEquals(parseUnlimitedUserIds(undefined).size, 0);
+  assertEquals(parseUnlimitedUserIds("").size, 0);
+  const parsed = parseUnlimitedUserIds(
+    " 9013103E-4C5E-4467-B9BB-D11A38713CF4 , , second-id ",
+  );
+  assertEquals(parsed.has("9013103e-4c5e-4467-b9bb-d11a38713cf4"), true);
+  assertEquals(parsed.has("second-id"), true);
+  assertEquals(parsed.size, 2);
+  assertEquals(
+    isUnlimitedUser("9013103e-4c5e-4467-b9bb-d11a38713cf4", ""),
+    false,
+  );
+  assertEquals(
+    isUnlimitedUser(
+      "9013103e-4c5e-4467-b9bb-d11a38713cf4",
+      "9013103E-4C5E-4467-B9BB-D11A38713CF4",
+    ),
+    true,
+  );
+});
+
+Deno.test("STRATEGIST_UNLIMITED_USER_IDS exempts allowlisted user while normal users stay locked at 0/5", async () => {
+  resetAdviceCacheShapeForTests();
+  const now = Date.parse("2026-12-04T18:00:00.000Z");
+  const exemptUser = "9013103e-4c5e-4467-b9bb-d11a38713cf4";
+  const normalUser = "11111111-2222-3333-4444-555555555555";
+  const fiveCalls = [
+    "2026-12-04T10:00:00.000Z",
+    "2026-12-04T11:00:00.000Z",
+    "2026-12-04T12:00:00.000Z",
+    "2026-12-04T13:00:00.000Z",
+    "2026-12-04T14:00:00.000Z",
+  ];
+  const fake = fakeGuardrailClient({
+    callLogByUser: {
+      [exemptUser]: [...fiveCalls, "2026-12-04T15:00:00.000Z"],
+      [normalUser]: [...fiveCalls],
+    },
+  });
+
+  // Exempt user: budget status is unlimited and uncached call is allowed
+  const exemptStatus = await getEdgeBudgetStatus(
+    fake.client,
+    exemptUser,
+    now,
+    exemptUser,
+  );
+  assertEquals(exemptStatus.unlimited, true);
+  assertEquals(exemptStatus.remainingBudget, 5);
+  assertEquals(exemptStatus.resetAtIso, null);
+
+  const exemptEval = await evaluateEdgeStrategistCall(fake.client, {
+    userId: exemptUser,
+    cacheKey: "deckA|queryNew",
+    nowMs: now,
+    unlimitedUserIds: exemptUser,
+  });
+  assertEquals(exemptEval.allowed, true);
+  if (exemptEval.allowed) {
+    assertEquals(exemptEval.cacheHit, false);
+    assertEquals(exemptEval.unlimited, true);
+    assertEquals(exemptEval.remainingBudget, 5);
+  }
+
+  const committed = await commitUncachedEdgeCall(fake.client, {
+    userId: exemptUser,
+    cacheKey: "deckA|queryNew",
+    response: PAYLOAD,
+    nowMs: now,
+    unlimited: true,
+  });
+  assertEquals(committed.unlimited, true);
+  assertEquals(committed.remainingBudget, 5);
+
+  // Normal user: still exhausted and refused at 0/5 even when allowlist is set
+  const normalStatus = await getEdgeBudgetStatus(
+    fake.client,
+    normalUser,
+    now,
+    exemptUser,
+  );
+  assertEquals(normalStatus.unlimited, false);
+  assertEquals(normalStatus.remainingBudget, 0);
+  assertEquals(normalStatus.resetAtIso, "2026-12-05T10:00:00.000Z");
+
+  const normalEval = await evaluateEdgeStrategistCall(fake.client, {
+    userId: normalUser,
+    cacheKey: "deckB|queryUncached",
+    nowMs: now,
+    unlimitedUserIds: exemptUser,
+  });
+  assertEquals(normalEval.allowed, false);
+  if (!normalEval.allowed) {
+    assertEquals(normalEval.reason, "budget_exhausted");
+    assertEquals(normalEval.remainingBudget, 0);
+  }
 });

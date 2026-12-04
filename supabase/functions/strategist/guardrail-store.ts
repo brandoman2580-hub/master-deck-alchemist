@@ -29,12 +29,14 @@ export type EdgeGuardrailEval<T> =
     response: T;
     remainingBudget: number;
     groqCalls: 0;
+    unlimited: boolean;
   }
   | {
     allowed: true;
     cacheHit: false;
     remainingBudget: number;
     groqCalls: 1;
+    unlimited: boolean;
   }
   | {
     allowed: false;
@@ -43,6 +45,35 @@ export type EdgeGuardrailEval<T> =
     remainingBudget: 0;
     groqCalls: 0;
   };
+
+/**
+ * Parse comma-separated user UUIDs from `STRATEGIST_UNLIMITED_USER_IDS`.
+ * Defaults to empty so all users stay on the 5/24h budget unless opted in.
+ */
+export function parseUnlimitedUserIds(
+  raw: string | undefined | null,
+): Set<string> {
+  if (!raw) return new Set();
+  return new Set(
+    raw
+      .split(",")
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0),
+  );
+}
+
+export function isUnlimitedUser(
+  userId: string,
+  rawAllowlist?: string | null,
+): boolean {
+  const normalized = userId?.trim().toLowerCase();
+  if (!normalized) return false;
+  const source =
+    rawAllowlist !== undefined
+      ? rawAllowlist
+      : Deno.env.get("STRATEGIST_UNLIMITED_USER_IDS");
+  return parseUnlimitedUserIds(source).has(normalized);
+}
 
 async function countRecentUncachedCalls(
   supabase: SupabaseClient,
@@ -66,13 +97,24 @@ export interface EdgeBudgetStatus {
   remainingBudget: number;
   limit: number;
   resetAtIso: string | null;
+  unlimited: boolean;
 }
 
 export async function getEdgeBudgetStatus(
   supabase: SupabaseClient,
   userId: string,
   nowMs: number,
+  unlimitedUserIds?: string | null,
 ): Promise<EdgeBudgetStatus> {
+  if (isUnlimitedUser(userId, unlimitedUserIds)) {
+    return {
+      remainingBudget: GROQ_UNCACHED_CALL_LIMIT,
+      limit: GROQ_UNCACHED_CALL_LIMIT,
+      resetAtIso: null,
+      unlimited: true,
+    };
+  }
+
   const sinceIso = new Date(nowMs - GROQ_CACHE_TTL_MS).toISOString();
   const { data, error } = await supabase
     .from("strategist_call_log")
@@ -87,6 +129,7 @@ export async function getEdgeBudgetStatus(
       remainingBudget: GROQ_UNCACHED_CALL_LIMIT,
       limit: GROQ_UNCACHED_CALL_LIMIT,
       resetAtIso: null,
+      unlimited: false,
     };
   }
 
@@ -107,6 +150,7 @@ export async function getEdgeBudgetStatus(
     remainingBudget,
     limit: GROQ_UNCACHED_CALL_LIMIT,
     resetAtIso,
+    unlimited: false,
   };
 }
 
@@ -182,7 +226,7 @@ export async function readAdviceCache<T>(
     return null;
   }
   const row = data as Record<string, unknown> | null;
-  const payload = row?.suggestions ?? row?.result;
+  const payload = row?.result ?? row?.suggestions;
   if (!row || payload == null) {
     return null;
   }
@@ -233,13 +277,17 @@ export async function writeAdviceCache<T>(
 
 export async function evaluateEdgeStrategistCall<T>(
   supabase: SupabaseClient,
-  input: { userId: string; cacheKey: string; nowMs: number },
+  input: {
+    userId: string;
+    cacheKey: string;
+    nowMs: number;
+    unlimitedUserIds?: string | null;
+  },
 ): Promise<EdgeGuardrailEval<T>> {
-  const remaining = await remainingUncachedBudgetDb(
-    supabase,
-    input.userId,
-    input.nowMs,
-  );
+  const unlimited = isUnlimitedUser(input.userId, input.unlimitedUserIds);
+  const remaining = unlimited
+    ? GROQ_UNCACHED_CALL_LIMIT
+    : await remainingUncachedBudgetDb(supabase, input.userId, input.nowMs);
   const cached = await readAdviceCache<T>(
     supabase,
     input.cacheKey,
@@ -252,9 +300,10 @@ export async function evaluateEdgeStrategistCall<T>(
       response: cached,
       remainingBudget: remaining,
       groqCalls: 0,
+      unlimited,
     };
   }
-  if (remaining <= 0) {
+  if (!unlimited && remaining <= 0) {
     return {
       allowed: false,
       reason: "budget_exhausted",
@@ -268,6 +317,7 @@ export async function evaluateEdgeStrategistCall<T>(
     cacheHit: false,
     remainingBudget: remaining,
     groqCalls: 1,
+    unlimited,
   };
 }
 
@@ -278,8 +328,9 @@ export async function commitUncachedEdgeCall<T>(
     cacheKey: string;
     response: T;
     nowMs: number;
+    unlimited?: boolean;
   },
-): Promise<{ remainingBudget: number }> {
+): Promise<{ remainingBudget: number; unlimited: boolean }> {
   const { error: logError } = await supabase.from("strategist_call_log").insert({
     user_id: input.userId,
     cache_key: input.cacheKey,
@@ -289,10 +340,16 @@ export async function commitUncachedEdgeCall<T>(
     console.warn("[strategist] call log insert failed:", logError.message);
   }
   await writeAdviceCache(supabase, input.cacheKey, input.response);
+  if (input.unlimited) {
+    return {
+      remainingBudget: GROQ_UNCACHED_CALL_LIMIT,
+      unlimited: true,
+    };
+  }
   const remainingBudget = await remainingUncachedBudgetDb(
     supabase,
     input.userId,
     input.nowMs,
   );
-  return { remainingBudget };
+  return { remainingBudget, unlimited: false };
 }

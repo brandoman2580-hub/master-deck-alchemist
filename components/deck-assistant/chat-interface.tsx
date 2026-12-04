@@ -80,6 +80,7 @@ export function ChatInterface({
     isLoading,
     error,
     remainingBudget,
+    isUnlimited,
     resetAtIso,
     isBudgetLocked,
     isCooldownLocked,
@@ -226,11 +227,13 @@ export function ChatInterface({
     ? lockScope === "daily_cap"
       ? "Provider daily cap reached"
       : `Cooling down (${cooldownSecondsLeft}s)`
-    : isBudgetLocked
-      ? `0/${STRATEGIST_PROMPT_BUDGET} analyses left — locked`
-      : remainingBudget === 0
-        ? `0/${STRATEGIST_PROMPT_BUDGET} analyses left — cached repeats only`
-        : `${remainingBudget}/${STRATEGIST_PROMPT_BUDGET} analyses left`;
+    : isUnlimited
+      ? "Unlimited analyses"
+      : isBudgetLocked
+        ? `0/${STRATEGIST_PROMPT_BUDGET} analyses left — locked`
+        : remainingBudget === 0
+          ? `0/${STRATEGIST_PROMPT_BUDGET} analyses left — cached repeats only`
+          : `${remainingBudget}/${STRATEGIST_PROMPT_BUDGET} analyses left`;
 
   const resetTimeLabel = formatUnlockTime(cooldownUntilIso ?? resetAtIso);
 
@@ -244,7 +247,7 @@ export function ChatInterface({
         >
           <span
             className={`font-open-sans text-xs px-2.5 py-0.5 rounded-full border ${
-              isBudgetLocked || remainingBudget === 0
+              !isUnlimited && (isBudgetLocked || remainingBudget === 0)
                 ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
                 : "border-white/15 bg-white/5 text-white/75"
             }`}
@@ -267,7 +270,7 @@ export function ChatInterface({
               </p>
             </div>
           )}
-          {!isCooldownLocked && isBudgetLocked && (
+          {!isCooldownLocked && !isUnlimited && isBudgetLocked && (
             <div
               role="status"
               data-testid="strategist-locked-banner"
@@ -279,7 +282,10 @@ export function ChatInterface({
               </p>
             </div>
           )}
-          {!isCooldownLocked && !isBudgetLocked && remainingBudget === 0 && (
+          {!isCooldownLocked &&
+            !isUnlimited &&
+            !isBudgetLocked &&
+            remainingBudget === 0 && (
             <div
               role="status"
               data-testid="strategist-cached-only-banner"
@@ -349,6 +355,7 @@ export function ChatInterface({
         isAuthenticated={isAuthenticated}
         isDeckEmpty={isDeckEmpty}
         isBudgetLocked={isBudgetLocked}
+        isUnlimited={isUnlimited}
         remainingBudget={remainingBudget}
         cooldownSecondsLeft={cooldownSecondsLeft}
         onInputChange={(e) => setInputValue(e.target.value)}

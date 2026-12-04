@@ -497,4 +497,57 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
     expect(edgeIndexSrc).not.toContain("await classifyIntent(");
     expect(edgeIndexSrc).toContain('action === "budget_status"');
   });
+
+  it("honors unlimited exemption from budget_status and chat responses without locking exempt users", async () => {
+    // Seed a stale locked budget in localStorage to prove unlimited clears it
+    localStorage.setItem(
+      "mda_strategist_budget_v1",
+      JSON.stringify({
+        remainingBudget: 0,
+        resetAtIso: "2026-12-05T10:00:00.000Z",
+        refusedLocked: true,
+      }),
+    );
+
+    mockGetStrategistBudgetStatus.mockResolvedValueOnce({
+      remainingBudget: 5,
+      limit: 5,
+      resetAtIso: null,
+      unlimited: true,
+    });
+
+    mockSendChatMessage.mockResolvedValueOnce({
+      type: "coach",
+      answer: "Unlimited analysis worked.",
+      conversation_id: "660e8400-e29b-41d4-a716-446655440009",
+      remaining_budget: 5,
+      unlimited: true,
+      cache_hit: false,
+    });
+
+    const setMessages = jest.fn();
+    const { result } = renderHook(() =>
+      useDeckAssistantChat({
+        currentDeck: LIVE_DECK,
+        deckFormat: "Master Duel",
+        conversationId: undefined,
+        isAuthenticated: true,
+        saveDeck: jest.fn().mockResolvedValue(LIVE_DECK.id),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.isUnlimited).toBe(true);
+    });
+    expect(result.current.isBudgetLocked).toBe(false);
+    expect(result.current.resetAtIso).toBeNull();
+
+    await act(async () => {
+      await result.current.sendMessage("Unlimited test prompt", setMessages);
+    });
+
+    expect(mockSendChatMessage).toHaveBeenCalledTimes(1);
+    expect(result.current.isUnlimited).toBe(true);
+    expect(result.current.isBudgetLocked).toBe(false);
+  });
 });

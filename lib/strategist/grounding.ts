@@ -633,14 +633,23 @@ export function candidateSearchTermsForIntent(
       return [
         "from your hand to the GY",
         "discard this card; negate",
-        "if you control no cards, you can activate this card from your hand",
+        "activate this card from your hand",
+        "discard this card; Special Summon",
       ];
     case "board_breakers":
-    case "matchup":
       return [
         "negate the effects of all face-up monsters your opponent currently controls",
         "destroy all Spell and Trap Cards your opponent controls",
-        "your opponent cannot activate",
+        "Tribute 1 monster your opponent controls",
+        "banish all cards",
+      ];
+    case "matchup":
+      return [
+        "from your hand to the GY",
+        "discard this card; negate",
+        "activate this card from your hand",
+        "negate the effects of all face-up monsters your opponent currently controls",
+        "destroy all Spell and Trap Cards your opponent controls",
       ];
     case "extenders":
       return primaryArchetype

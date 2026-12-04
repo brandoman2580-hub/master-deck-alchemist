@@ -83,6 +83,22 @@ describe("PR3 replacement + save RPCs migrations", () => {
     expect(grantReplacementSql).toMatch(/to authenticated/i);
     expect(grantSaveSql).toMatch(/to authenticated/i);
   });
+
+  it("aligns get_replacement_candidates RETURN QUERY column casts with returns table types", () => {
+    const fixSql = readMigration(
+      "20261204120000_fix_get_replacement_candidates_types.sql",
+    );
+    expect(fixSql).toMatch(
+      /create or replace function public\.get_replacement_candidates/i,
+    );
+    expect(fixSql).toContain("c.id::bigint as card_id");
+    expect(fixSql).toContain("c.name::text as name");
+    expect(fixSql).toContain("ci.role_bitmask::integer as role_bitmask");
+    expect(fixSql).toContain("ci.lock_bitmask::integer as lock_bitmask");
+    expect(fixSql).toContain("ci.utility_score::smallint as utility_score");
+    expect(fixSql).toContain("c.archetype::text as archetype");
+    expect(fixSql).toMatch(/grant execute on function public\.get_replacement_candidates/i);
+  });
 });
 
 describe("PR3 combo data-layer stoppage", () => {

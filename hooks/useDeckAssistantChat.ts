@@ -40,6 +40,7 @@ interface StoredBudgetState {
   remainingBudget: number;
   resetAtIso: string | null;
   refusedLocked?: boolean;
+  unlimited?: boolean;
 }
 
 interface StoredCooldownState {
@@ -67,6 +68,7 @@ function readStoredBudget(): StoredBudgetState | null {
       remainingBudget: Math.max(0, Math.min(STRATEGIST_PROMPT_BUDGET, parsed.remainingBudget)),
       resetAtIso: typeof parsed.resetAtIso === "string" ? parsed.resetAtIso : null,
       refusedLocked: Boolean(parsed.refusedLocked),
+      unlimited: Boolean(parsed.unlimited),
     };
   } catch {
     return null;
@@ -149,6 +151,7 @@ export function useDeckAssistantChat({
   const [remainingBudget, setRemainingBudget] = useState<number>(
     STRATEGIST_PROMPT_BUDGET,
   );
+  const [isUnlimited, setIsUnlimited] = useState(false);
   const [resetAtIso, setResetAtIso] = useState<string | null>(null);
   const [isBudgetLocked, setIsBudgetLocked] = useState(false);
   const [lockScope, setLockScope] = useState<StrategistLockScope | null>(null);
@@ -161,6 +164,7 @@ export function useDeckAssistantChat({
   useEffect(() => {
     if (!isAuthenticated) {
       setRemainingBudget(STRATEGIST_PROMPT_BUDGET);
+      setIsUnlimited(false);
       setIsBudgetLocked(false);
       setResetAtIso(null);
       setCooldownUntilIso(null);
@@ -172,11 +176,19 @@ export function useDeckAssistantChat({
 
     const storedBudget = readStoredBudget();
     if (storedBudget) {
-      setRemainingBudget(storedBudget.remainingBudget);
-      setResetAtIso(storedBudget.resetAtIso);
-      if (storedBudget.remainingBudget === 0 && storedBudget.refusedLocked) {
-        setIsBudgetLocked(true);
-        setLockScope("daily_cap");
+      if (storedBudget.unlimited) {
+        setIsUnlimited(true);
+        setRemainingBudget(STRATEGIST_PROMPT_BUDGET);
+        setResetAtIso(null);
+        setIsBudgetLocked(false);
+      } else {
+        setIsUnlimited(false);
+        setRemainingBudget(storedBudget.remainingBudget);
+        setResetAtIso(storedBudget.resetAtIso);
+        if (storedBudget.remainingBudget === 0 && storedBudget.refusedLocked) {
+          setIsBudgetLocked(true);
+          setLockScope("daily_cap");
+        }
       }
     }
 
@@ -194,6 +206,23 @@ export function useDeckAssistantChat({
     getStrategistBudgetStatus()
       .then((status) => {
         if (cancelled || !status) return;
+        if (status.unlimited) {
+          setIsUnlimited(true);
+          setRemainingBudget(status.remainingBudget);
+          setResetAtIso(null);
+          setIsBudgetLocked(false);
+          if (!readStoredCooldown()) {
+            setLockScope(null);
+          }
+          writeStoredBudget({
+            remainingBudget: status.remainingBudget,
+            resetAtIso: null,
+            refusedLocked: false,
+            unlimited: true,
+          });
+          return;
+        }
+        setIsUnlimited(false);
         setRemainingBudget(status.remainingBudget);
         setResetAtIso(status.resetAtIso);
         const keepRefusedLock =
@@ -206,6 +235,7 @@ export function useDeckAssistantChat({
           remainingBudget: status.remainingBudget,
           resetAtIso: status.resetAtIso,
           refusedLocked: keepRefusedLock,
+          unlimited: false,
         });
       })
       .catch(() => {
@@ -219,7 +249,7 @@ export function useDeckAssistantChat({
 
   // Re-check the server once the rolling 24h window frees a slot, so an open tab unlocks.
   useEffect(() => {
-    if (!isAuthenticated || !isBudgetLocked || !resetAtIso) return;
+    if (!isAuthenticated || isUnlimited || !isBudgetLocked || !resetAtIso) return;
     const resetMs = Date.parse(resetAtIso);
     if (!Number.isFinite(resetMs)) return;
     // setTimeout overflows past ~24.8 days; the window is 24h so clamp defensively.
@@ -229,6 +259,21 @@ export function useDeckAssistantChat({
       getStrategistBudgetStatus()
         .then((status) => {
           if (cancelled || !status) return;
+          if (status.unlimited) {
+            setIsUnlimited(true);
+            setRemainingBudget(status.remainingBudget);
+            setResetAtIso(null);
+            setIsBudgetLocked(false);
+            setLockScope(null);
+            writeStoredBudget({
+              remainingBudget: status.remainingBudget,
+              resetAtIso: null,
+              refusedLocked: false,
+              unlimited: true,
+            });
+            return;
+          }
+          setIsUnlimited(false);
           setRemainingBudget(status.remainingBudget);
           setResetAtIso(status.resetAtIso);
           if (status.remainingBudget > 0) {
@@ -239,6 +284,7 @@ export function useDeckAssistantChat({
             remainingBudget: status.remainingBudget,
             resetAtIso: status.resetAtIso,
             refusedLocked: status.remainingBudget === 0,
+            unlimited: false,
           });
         })
         .catch(() => {
@@ -249,7 +295,7 @@ export function useDeckAssistantChat({
       cancelled = true;
       window.clearTimeout(id);
     };
-  }, [isAuthenticated, isBudgetLocked, resetAtIso]);
+  }, [isAuthenticated, isUnlimited, isBudgetLocked, resetAtIso]);
 
   // Live countdown ticker for upstream Groq cooldown/daily_cap
   useEffect(() => {
@@ -285,7 +331,7 @@ export function useDeckAssistantChat({
   }, [cooldownUntilIso, isBudgetLocked]);
 
   const isCooldownLocked = cooldownSecondsLeft > 0;
-  const isInputLocked = isBudgetLocked || isCooldownLocked;
+  const isInputLocked = (!isUnlimited && isBudgetLocked) || isCooldownLocked;
 
   const sendMessageWithRetry = async (
     deckId: string,
@@ -400,7 +446,25 @@ export function useDeckAssistantChat({
         onConversationChange?.(response.conversation_id);
       }
 
-      if (typeof response.remaining_budget === "number") {
+      if (response.unlimited) {
+        const nextBudget =
+          typeof response.remaining_budget === "number"
+            ? response.remaining_budget
+            : STRATEGIST_PROMPT_BUDGET;
+        setIsUnlimited(true);
+        setRemainingBudget(nextBudget);
+        setResetAtIso(null);
+        setIsBudgetLocked(false);
+        writeStoredBudget({
+          remainingBudget: nextBudget,
+          resetAtIso: null,
+          refusedLocked: false,
+          unlimited: true,
+        });
+      } else if (typeof response.remaining_budget === "number") {
+        if (response.unlimited === false) {
+          setIsUnlimited(false);
+        }
         setRemainingBudget(response.remaining_budget);
         // At 0/5 remaining after a successful call, keep input open for cached repeats.
         // Lock only when an uncached request is actually refused with HTTP 429.
@@ -411,6 +475,7 @@ export function useDeckAssistantChat({
           remainingBudget: response.remaining_budget,
           resetAtIso,
           refusedLocked: false,
+          unlimited: false,
         });
       }
       setLastCacheHit(Boolean(response.cache_hit));
@@ -496,6 +561,7 @@ export function useDeckAssistantChat({
           err.code === "budget_exhausted" ||
           err.remainingBudget === 0
         ) {
+          setIsUnlimited(false);
           setRemainingBudget(0);
           setIsBudgetLocked(true);
           setLockScope("daily_cap");
@@ -505,6 +571,7 @@ export function useDeckAssistantChat({
             remainingBudget: 0,
             resetAtIso: nextReset ?? null,
             refusedLocked: true,
+            unlimited: false,
           });
         }
       }
@@ -536,9 +603,10 @@ export function useDeckAssistantChat({
     error,
     setError,
     remainingBudget,
+    isUnlimited,
     resetAtIso,
     isBudgetLocked: isInputLocked,
-    isRefusalLocked: isBudgetLocked,
+    isRefusalLocked: !isUnlimited && isBudgetLocked,
     isCooldownLocked,
     lockScope,
     cooldownUntilIso,

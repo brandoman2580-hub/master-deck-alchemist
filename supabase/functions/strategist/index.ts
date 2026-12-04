@@ -20,15 +20,14 @@ import {
 } from "./groq-guardrails.ts";
 import {
   fingerprintHand,
-  mapReplacementCandidateRows,
   refuseIfEmptyPoolForAdds,
 } from "./hardening.ts";
+import { fetchQueryAwareCandidatePool } from "./candidate-pool.ts";
 import {
   alignRecommendationsToAnswer,
   buildDeckManifest,
   buildDeckRoleBreakdown,
   buildIntentAwareCacheKey,
-  candidateSearchTermsForIntent,
   classifyQueryIntent,
   extractQueryCardNames,
   filterCandidatePool,
@@ -37,11 +36,9 @@ import {
   formatQueryCandidatePoolForPrompt,
   formatRelevantCardTextsForPrompt,
   isRoleQuestion,
-  roleMaskForQueryIntent,
   sanitizeUserFacingAnswer,
   selectRelevantCardTexts,
   type GroundedCandidate,
-  type QueryIntent,
 } from "./grounding.ts";
 import {
   commitUncachedEdgeCall,
@@ -217,6 +214,7 @@ Deno.serve(async (req) => {
           remaining_budget: status.remainingBudget,
           limit: status.limit,
           reset_at_iso: status.resetAtIso,
+          unlimited: status.unlimited,
         }),
         {
           status: 200,
@@ -530,146 +528,6 @@ Deno.serve(async (req) => {
   }
 });
 
-async function fetchQueryAwareCandidatePool(args: {
-  supabaseUrl: string;
-  authHeader: string;
-  serviceSupabase: SupabaseClient;
-  deckId: string;
-  queryIntent: QueryIntent;
-  primaryArchetype: string | null | undefined;
-}): Promise<GroundedCandidate[]> {
-  const rawCandidates: GroundedCandidate[] = [];
-  const neededRoleMask = roleMaskForQueryIntent(args.queryIntent);
-
-  // 1) Query role-masked replacement candidates via RPC
-  const anonKey =
-    Deno.env.get("SUPABASE_ANON_KEY") ||
-    Deno.env.get("NEXT_PUBLIC_SUPABASE_ANON_KEY");
-  if (anonKey) {
-    const userClient = createClient(args.supabaseUrl, anonKey, {
-      global: { headers: { Authorization: args.authHeader } },
-    });
-    const { data, error } = await userClient.rpc("get_replacement_candidates", {
-      p_deck_id: args.deckId,
-      p_needed_role_mask: neededRoleMask,
-      p_avoid_lock_mask: 0,
-      p_limit: 24,
-    });
-    if (error) {
-      console.warn("[strategist] get_replacement_candidates:", error.message);
-    } else {
-      const mapped = mapReplacementCandidateRows(
-        (data ?? []) as Array<{
-          card_id: number;
-          name: string;
-          role_bitmask: number;
-        }>,
-      );
-      for (const item of mapped) {
-        rawCandidates.push({
-          cardId: item.cardId,
-          name: item.name,
-          roleBitmask: item.roleBitmask,
-        });
-      }
-    }
-  }
-
-  // 2) Query-aware card DB search (archetype support, hand traps, breakers, ED, searchers)
-  const searchTerms = candidateSearchTermsForIntent(
-    args.queryIntent,
-    args.primaryArchetype ?? null,
-  );
-  const { data: archetypeRows } =
-    args.primaryArchetype &&
-      (args.queryIntent === "archetype_support" ||
-        args.queryIntent === "vague_upgrade" ||
-        args.queryIntent === "ed_summon" ||
-        args.queryIntent === "extra_deck" ||
-        args.queryIntent === "starters_consistency")
-      ? await args.serviceSupabase
-        .from("cards")
-        .select("id, name, type, desc, archetype")
-        .ilike("archetype", `%${args.primaryArchetype.replace(/%/g, "")}%`)
-        .limit(18)
-      : { data: null };
-
-  for (const row of archetypeRows ?? []) {
-    if (row.id != null && row.name) {
-      rawCandidates.push({
-        cardId: String(row.id),
-        name: String(row.name),
-        type: String(row.type || ""),
-        archetype: row.archetype ? String(row.archetype) : null,
-        desc: String(row.desc || ""),
-      });
-    }
-  }
-
-  for (const term of searchTerms.slice(0, 4)) {
-    const clean = term.replace(/%/g, "").trim();
-    if (clean.length < 3) continue;
-    const { data: rows, error } = await args.serviceSupabase
-      .from("cards")
-      .select("id, name, type, desc, archetype")
-      .or(`name.ilike.%${clean}%,desc.ilike.%${clean}%`)
-      .limit(10);
-    if (error) {
-      console.warn("[strategist] candidate search failed:", error.message);
-      continue;
-    }
-    for (const row of rows ?? []) {
-      if (row.id != null && row.name) {
-        rawCandidates.push({
-          cardId: String(row.id),
-          name: String(row.name),
-          type: String(row.type || ""),
-          archetype: row.archetype ? String(row.archetype) : null,
-          desc: String(row.desc || ""),
-        });
-      }
-    }
-  }
-
-  // 3) Enrich any RPC candidates missing effect text from `cards`
-  const missingDescIds = [
-    ...new Set(
-      rawCandidates
-        .filter((c) => !c.desc)
-        .map((c) => Number(c.cardId))
-        .filter((n) => Number.isFinite(n) && n > 0),
-    ),
-  ].slice(0, 40);
-
-  if (missingDescIds.length > 0) {
-    const { data: descRows } = await args.serviceSupabase
-      .from("cards")
-      .select("id, type, desc, archetype")
-      .in("id", missingDescIds);
-    const descById = new Map<
-      number,
-      { type: string; desc: string; archetype: string | null }
-    >();
-    for (const row of descRows ?? []) {
-      descById.set(Number(row.id), {
-        type: String(row.type || ""),
-        desc: String(row.desc || ""),
-        archetype: row.archetype ? String(row.archetype) : null,
-      });
-    }
-    for (const cand of rawCandidates) {
-      const match = descById.get(Number(cand.cardId));
-      if (match) {
-        if (!cand.desc) cand.desc = match.desc;
-        if (!cand.type) cand.type = match.type;
-        if (!cand.archetype) cand.archetype = match.archetype;
-      }
-    }
-  }
-
-  return rawCandidates;
-}
-
 function jsonError(
   status: number,
   body: Record<string, unknown>,
@@ -850,6 +708,7 @@ async function handleChatRequest(args: {
           conversation_id: actualConversationId,
           cache_hit: true,
           remaining_budget: guard.remainingBudget,
+          unlimited: guard.unlimited,
         }),
         {
           status: 200,
@@ -967,6 +826,7 @@ async function handleChatRequest(args: {
           coach,
           cache_hit: false,
           remaining_budget: guard.remainingBudget,
+          unlimited: guard.unlimited,
         }),
         {
           status: 200,
@@ -991,12 +851,13 @@ async function handleChatRequest(args: {
       allCards.map((c) => ({ id: c.id, name: c.name })),
     );
 
-    // Fetch query-aware candidates (role-masked RPC + DB search)
+    // Rebuild a fresh query-aware candidate pool for every prompt
     const rawCandidatePool = await fetchQueryAwareCandidatePool({
       supabaseUrl,
       authHeader,
       serviceSupabase,
       deckId,
+      format,
       queryIntent,
       primaryArchetype:
         facts.diagnostics.strategyFit.primaryArchetype ??
@@ -1153,7 +1014,7 @@ async function handleChatRequest(args: {
       })),
     ];
 
-    const filteredPool = filterCandidatePool({
+    let filteredPool = filterCandidatePool({
       candidates: combinedRawCandidates,
       manifest,
       priorRecommendedCardIds,
@@ -1161,6 +1022,17 @@ async function handleChatRequest(args: {
       banlist,
       limit: 14,
     });
+    if (filteredPool.length < 4 && priorRecommendedCardIds.length > 0) {
+      filteredPool = filterCandidatePool({
+        candidates: combinedRawCandidates,
+        manifest,
+        priorRecommendedCardIds,
+        rejectedCardIds,
+        allowRevisitPrior: true,
+        banlist,
+        limit: 14,
+      });
+    }
 
     const poolGate = refuseIfEmptyPoolForAdds({
       mode: resolvedMode,
@@ -1369,17 +1241,19 @@ async function handleChatRequest(args: {
 
     // Strip user-scoped conversation_id before storing in shared deck_assistant_cache
     const { conversation_id: _omitConvId, ...cacheableResponse } = responseBody;
-    const { remainingBudget } = await commitUncachedEdgeCall(serviceSupabase, {
+    const { remainingBudget, unlimited } = await commitUncachedEdgeCall(serviceSupabase, {
       userId,
       cacheKey,
       response: cacheableResponse,
       nowMs,
+      unlimited: guard.unlimited,
     });
 
     return new Response(
       JSON.stringify({
         ...responseBody,
         remaining_budget: remainingBudget,
+        unlimited,
       }),
       {
         status: 200,

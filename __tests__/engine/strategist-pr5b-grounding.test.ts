@@ -444,8 +444,8 @@ describe("PR5b Strategist grounding", () => {
       join(process.cwd(), "supabase/functions/strategist/guardrail-store.ts"),
       "utf8",
     );
-    // Live deck_assistant_cache may carry `suggestions` or `result` (two migrations).
-    expect(storeSrc).toContain('row?.suggestions ?? row?.result');
+    // Live deck_assistant_cache uses `result`; legacy fallback keeps `suggestions` secondary.
+    expect(storeSrc).toContain('row?.result ?? row?.suggestions');
     expect(storeSrc).toContain('["result"],');
 
     const feedbackSrc = readFileSync(

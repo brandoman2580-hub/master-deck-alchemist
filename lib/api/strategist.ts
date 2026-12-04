@@ -53,6 +53,7 @@ export interface StrategistBudgetStatus {
   remainingBudget: number;
   limit: number;
   resetAtIso: string | null;
+  unlimited?: boolean;
 }
 
 export interface DeckAssistantChatRequest {
@@ -107,6 +108,7 @@ export interface DeckAssistantChatResponse {
   structured_query?: unknown;
   error?: string;
   remaining_budget?: number;
+  unlimited?: boolean;
   cache_hit?: boolean;
 }
 
@@ -292,6 +294,7 @@ export async function getStrategistBudgetStatus(): Promise<StrategistBudgetStatu
       remaining_budget?: number;
       limit?: number;
       reset_at_iso?: string | null;
+      unlimited?: boolean;
     };
     if (typeof data.remaining_budget !== "number") return null;
     return {
@@ -299,6 +302,7 @@ export async function getStrategistBudgetStatus(): Promise<StrategistBudgetStatu
       limit: typeof data.limit === "number" ? data.limit : 5,
       resetAtIso:
         typeof data.reset_at_iso === "string" ? data.reset_at_iso : null,
+      unlimited: Boolean(data.unlimited),
     };
   } catch {
     return null;

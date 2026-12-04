@@ -18,6 +18,7 @@ interface ChatInputBarProps {
   isAuthenticated: boolean;
   isDeckEmpty: boolean;
   isBudgetLocked?: boolean;
+  isUnlimited?: boolean;
   remainingBudget?: number;
   cooldownSecondsLeft?: number;
   onInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -32,6 +33,7 @@ export function ChatInputBar({
   isAuthenticated,
   isDeckEmpty,
   isBudgetLocked = false,
+  isUnlimited = false,
   remainingBudget,
   cooldownSecondsLeft = 0,
   onInputChange,
@@ -47,11 +49,13 @@ export function ChatInputBar({
       ? "Add cards to your deck first..."
       : cooldownSecondsLeft > 0
         ? `Rate limited — available again in ${cooldownSecondsLeft}s...`
-        : isBudgetLocked
-          ? `${STRATEGIST_PROMPT_BUDGET}/${STRATEGIST_PROMPT_BUDGET} analyses used — come back later`
-          : remainingBudget === 0
-            ? "0/5 new analyses left — repeat a cached prompt..."
-            : "Ask Strategist about your deck...";
+        : isUnlimited
+          ? "Ask Strategist about your deck..."
+          : isBudgetLocked
+            ? `${STRATEGIST_PROMPT_BUDGET}/${STRATEGIST_PROMPT_BUDGET} analyses used — come back later`
+            : remainingBudget === 0
+              ? "0/5 new analyses left — repeat a cached prompt..."
+              : "Ask Strategist about your deck...";
 
   const tooltipText = !isAuthenticated
     ? "Please log in to use this feature"
