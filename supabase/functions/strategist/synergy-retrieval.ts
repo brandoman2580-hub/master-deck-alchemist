@@ -120,10 +120,13 @@ export function askIntentBoost(
     }
   }
   if (/\b(hand\s+trap|interaction|ash|imperm|nibiru|veiler)\b/.test(q)) {
+    const trapFromHand =
+      type.includes("trap") &&
+      blob.includes("activate this card from your hand");
     if (
-      /quick effect|during either player's turn|discard this card|negate the activation/
-        .test(blob) ||
-      type.includes("trap")
+      trapFromHand ||
+      /quick effect|during either player's turn|discard this card|from your hand to the gy/
+        .test(blob)
     ) {
       boost += 0.4;
     }

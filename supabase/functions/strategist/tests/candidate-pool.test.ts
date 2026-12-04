@@ -1,6 +1,9 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchQueryAwareCandidatePool } from "../candidate-pool.ts";
+import {
+  fetchQueryAwareCandidatePool,
+  refineCandidatesForIntent,
+} from "../candidate-pool.ts";
 import {
   buildDeckManifest,
   classifyQueryIntent,
@@ -382,3 +385,126 @@ Deno.test("successful RPC path hydrates descriptions and returns intent candidat
   assertEquals(Boolean(veiler), true);
   assertEquals(Boolean(veiler?.desc?.includes("Main Phase")), true);
 });
+
+Deno.test("hand_traps chip prompt classifies to hand_traps intent", () => {
+  assertEquals(
+    classifyQueryIntent(
+      "Which hand traps should I consider adding from legal candidates?",
+    ),
+    "hand_traps",
+  );
+});
+
+Deno.test(
+  "T-13 hand-traps chip: poisoned RPC HAND_TRAP bits never admit Tearlaments Cryme; curated staples still fill the pool",
+  async () => {
+    // Simulate live failure mode: RPC "succeeds" with many false HAND_TRAP
+    // bitmasks (Cryme + unrelated cards) after real staples were already
+    // excluded by deck ownership. Weights + heuristics must still win.
+    const poisonedRpcClient = {
+      rpc(_fn: string) {
+        return Promise.resolve({
+          data: [
+            {
+              card_id: 572850,
+              name: "Tearlaments Cryme",
+              role_bitmask: 9,
+            },
+            {
+              card_id: 24224830,
+              name: "Called by the Grave",
+              role_bitmask: 8,
+            },
+            {
+              card_id: 54693926,
+              name: "Dark Ruler No More",
+              role_bitmask: 8,
+            },
+          ],
+          error: null,
+        });
+      },
+    } as unknown as SupabaseClient;
+
+    const rawPool = await fetchQueryAwareCandidatePool({
+      supabaseUrl: "https://example.supabase.co",
+      authHeader: "Bearer test",
+      serviceSupabase: createFakeServiceSupabase({ cards: SAMPLE_CARDS }),
+      userClient: poisonedRpcClient,
+      deckId: "550e8400-e29b-41d4-a716-446655440000",
+      format: "MASTER_DUEL",
+      queryIntent: "hand_traps",
+      primaryArchetype: "Blue-Eyes",
+    });
+
+    const names = rawPool.map((c) => c.name);
+    assertEquals(names.includes("Ash Blossom & Joyous Spring"), true);
+    assertEquals(names.includes('Maxx "C"'), true);
+    assertEquals(names.includes("Infinite Impermanence"), true);
+    assertEquals(names.includes("Nibiru, the Primal Being"), true);
+    assertEquals(names.includes("Effect Veiler"), true);
+    assertEquals(names.includes("Tearlaments Cryme"), false);
+    assertEquals(names.includes("Called by the Grave"), false);
+    assertEquals(names.includes("Dark Ruler No More"), false);
+
+    // Deck already runs Ash — remaining legal out-of-deck HTs must survive.
+    const manifest = buildDeckManifest(
+      {
+        mainDeck: [{ cardId: 14558127, count: 3 }],
+        extraDeck: [],
+        sideDeck: [],
+      },
+      [
+        {
+          id: 14558127,
+          name: "Ash Blossom & Joyous Spring",
+          type: "Tuner Monster",
+          desc: SAMPLE_CARDS[0].desc,
+        },
+      ],
+    );
+    const filtered = filterCandidatePool({
+      candidates: rawPool,
+      manifest,
+      banlist: {},
+      limit: 14,
+    });
+    const filteredNames = filtered.map((c) => c.name);
+    assertEquals(filteredNames.includes("Ash Blossom & Joyous Spring"), false);
+    assertEquals(filteredNames.includes("Infinite Impermanence"), true);
+    assertEquals(filteredNames.includes("Tearlaments Cryme"), false);
+  },
+);
+
+Deno.test(
+  "refineCandidatesForIntent strips synergy-smuggled Cryme from hand_traps pools",
+  () => {
+    const cleaned = refineCandidatesForIntent(
+      [
+        {
+          cardId: "10045474",
+          name: "Infinite Impermanence",
+          type: "Trap Card",
+          desc: SAMPLE_CARDS[2].desc,
+          archetype: null,
+          roleBitmask: 8,
+          source: "rpc",
+        },
+        {
+          cardId: "572850",
+          name: "Tearlaments Cryme",
+          type: "Trap Card",
+          desc: SAMPLE_CARDS[9].desc,
+          archetype: "Tearlaments",
+          roleBitmask: 9,
+          source: "text_search",
+        },
+      ],
+      "hand_traps",
+      "Blue-Eyes",
+    );
+    const names = cleaned.map((c) => c.name);
+    assertEquals(names.includes("Infinite Impermanence"), true);
+    assertEquals(names.includes("Tearlaments Cryme"), false);
+  },
+);
