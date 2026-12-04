@@ -1021,6 +1021,26 @@ export function buildIntentAwareCacheKey(args: {
   return `${args.deckHash}|${args.intent}:${normalizedQuery}${hand}`;
 }
 
+/**
+ * Normalize markdown so mid-flow bold "headings" and lists are scannable.
+ * Models often emit `**Heading**` inline; push those onto their own lines.
+ */
+export function normalizeAnswerMarkdown(text: string): string {
+  let out = text.replace(/\r\n/g, "\n");
+  out = out.replace(
+    /([^\n])[ \t]*(\*\*[^*\n]{2,80}\*\*)[ \t]*(?=\S)/g,
+    "$1\n\n$2\n\n",
+  );
+  out = out.replace(/([^\n])[ \t]+([-*•])[ \t]+/g, "$1\n$2 ");
+  out = out.replace(/([^\n])[ \t]+(\d{1,2}\.)[ \t]+/g, "$1\n$2 ");
+  out = out
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+$/g, ""))
+    .join("\n");
+  out = out.replace(/\n{3,}/g, "\n\n");
+  return out.trim();
+}
+
 export function sanitizeUserFacingAnswer(text: string): string {
   let out = text;
   out = out.replace(/\bMAIN_OVER_MINIMUM\b/gi, "");
@@ -1030,9 +1050,17 @@ export function sanitizeUserFacingAnswer(text: string): string {
   out = out.replace(/\(?\s*evidence\s*:\s*[^)\n]+\)?/gi, "");
   out = out.replace(/\b(?:condition|variant|restriction):[a-z0-9_.:->]+/gi, "");
   out = out.replace(/\bcard:\d+\b/gi, "");
+  // Player-facing leaks: "variant 14558127", "candidate 37478723", passcodes
+  out = out.replace(
+    /\b(?:variant|candidate|passcode|card[_\s-]?id|card\s*#)\s*[:=#-]?\s*\d{5,}\b/gi,
+    "",
+  );
+  out = out.replace(/\(\s*(?:id|passcode|variant|candidate)\s*[:=]?\s*\d{5,}\s*\)/gi, "");
   out = out.replace(/\(\s*[%≈,;\s]*\)/g, "");
   out = out.replace(/\(\s*%,\s*/g, "(");
-  out = out.replace(/\s{2,}/g, " ");
-  out = out.replace(/\n{3,}/g, "\n\n");
+  // Collapse horizontal whitespace only — preserve newlines for markdown
+  out = out.replace(/[^\S\n]{2,}/g, " ");
+  out = out.replace(/[ \t]+\n/g, "\n");
+  out = normalizeAnswerMarkdown(out);
   return out.trim();
 }

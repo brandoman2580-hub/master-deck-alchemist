@@ -35,6 +35,7 @@ interface DeckAssistantProps {
  */
 export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
   const [conversationId, setConversationId] = useState<string | undefined>();
+  const [threadEpoch, setThreadEpoch] = useState(0);
   const [isHistoryModalCollapsed, setIsHistoryModalCollapsed] = useState(true);
   const [isInfoDialogOpen, setIsInfoDialogOpen] = useState(false);
   const user = useUserStore((state) => state.user);
@@ -56,8 +57,16 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
   };
 
   const handleNewConversation = () => {
-    // Clear conversation state - ChatInterface will handle clearing localStorage
+    // Wipe local thread first so the previous conversation cannot pile into the next.
+    if (typeof window !== "undefined" && isValidUuid(currentDeck.id)) {
+      try {
+        localStorage.removeItem(`deck-assistant-conversation-${currentDeck.id}`);
+      } catch {
+        // ignore
+      }
+    }
     setConversationId(undefined);
+    setThreadEpoch((n) => n + 1);
     setIsHistoryModalCollapsed(true);
   };
 
@@ -158,9 +167,11 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
       {/* Chat Interface */}
       <div className="flex-1 min-h-0">
         <ChatInterface
+          key={`strategist-thread-${threadEpoch}`}
           currentDeck={currentDeck}
           deckFormat={deckFormat}
           conversationId={conversationId}
+          threadEpoch={threadEpoch}
           onConversationChange={(id) => setConversationId(id)}
           isAuthenticated={isAuthenticated}
           isDeckEmpty={isDeckEmpty}

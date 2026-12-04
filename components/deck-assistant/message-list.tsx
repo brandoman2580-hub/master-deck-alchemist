@@ -9,6 +9,7 @@ import { CardSlideshow } from "./card-slideshow";
 import type { Card } from "@/types/card";
 import type { DeckSection } from "@/types/types";
 import { submitTelemetryFeedback } from "@/lib/api/recommendationFeedback";
+import { AssistantMarkdown } from "./assistant-markdown";
 
 interface MessageListProps {
   messages: Message[];
@@ -169,9 +170,7 @@ export function MessageList({
               </p>
             ) : (
               <div className="bg-white/10 border border-white/20 backdrop-blur-xl rounded-2xl px-4 py-3 max-w-[85%] flex flex-col gap-3">
-                <p className="font-open-sans text-white text-sm leading-relaxed [text-wrap:pretty] max-w-[65ch] break-words whitespace-pre-wrap">
-                  {message.content}
-                </p>
+                <AssistantMarkdown content={message.content} />
                 {hasRecommendations && onAddCard && (
                   <div className="mt-2 -mx-2">
                     <CardSlideshow
