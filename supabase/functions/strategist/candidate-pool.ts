@@ -71,29 +71,33 @@ function isHeuristicBoardBreaker(type: string, desc: string): boolean {
   );
 }
 
+/**
+ * Hand-trap admission for the candidate pool.
+ *
+ * Live `card_intelligence.role_bitmask` is heavily poisoned (~thousands of false
+ * HAND_TRAP bits on normal traps / ED monsters / spells). Never trust the bare
+ * bitmask. Curated `card_strategy_weights` may nominate before hydration; once
+ * effect text is present, printed-text heuristics are authoritative.
+ */
 function isCandidateHandTrap(cand: TaggedCandidate): boolean {
   const type = cand.type || "";
   if (type && !isRoleAllowedForCardType("Hand Trap", type)) return false;
-  if (
-    cand.weightRoles?.has("Hand Trap") ||
-    ((cand.roleBitmask ?? 0) & ROLE_FLAG_HAND_TRAP) !== 0
-  ) {
-    return true;
+  if (!cand.desc) {
+    return Boolean(cand.weightRoles?.has("Hand Trap"));
   }
-  if (!cand.desc) return false;
   return detectHeuristicRoleSlugs({ type, desc: cand.desc }).includes(
     "hand_trap",
   );
 }
 
 function isCandidateBoardBreaker(cand: TaggedCandidate): boolean {
-  if (
-    cand.weightRoles?.has("Board Breaker") ||
-    ((cand.roleBitmask ?? 0) & ROLE_FLAG_BOARD_BREAKER) !== 0
-  ) {
-    return true;
+  if (!cand.desc) {
+    return (
+      Boolean(cand.weightRoles?.has("Board Breaker")) ||
+      ((cand.roleBitmask ?? 0) & ROLE_FLAG_BOARD_BREAKER) !== 0
+    );
   }
-  if (!cand.desc) return false;
+  if (cand.weightRoles?.has("Board Breaker")) return true;
   return isHeuristicBoardBreaker(cand.type || "", cand.desc);
 }
 
@@ -281,9 +285,19 @@ export async function fetchQueryAwareCandidatePool(
     }
   }
 
-  // 2) Direct DB fallback / enrichment via curated `card_strategy_weights`
+  // 2) Direct DB fallback / enrichment via curated `card_strategy_weights`.
+  // Always enrich for hand-trap / breaker / matchup intents: RPC bitmasks are
+  // noisy, and decks that already run the top staples would otherwise get a
+  // pool of false-positive "HAND_TRAP" traps (e.g. Tearlaments Cryme).
   const desiredRoles = strategyRolesForIntent(args.queryIntent);
-  if (desiredRoles.length > 0 && (!rpcSucceeded || rpcCount < 10)) {
+  const alwaysEnrichWeights =
+    args.queryIntent === "hand_traps" ||
+    args.queryIntent === "board_breakers" ||
+    args.queryIntent === "matchup";
+  if (
+    desiredRoles.length > 0 &&
+    (alwaysEnrichWeights || !rpcSucceeded || rpcCount < 10)
+  ) {
     const { data: weightRows, error: weightError } = await args.serviceSupabase
       .from("card_strategy_weights")
       .select("card_id, role, synergy_weight")

@@ -126,4 +126,5 @@ supabase/migrations/*.sql
 !supabase/migrations/*create_strategist_conversation*.sql
 !supabase/migrations/*drop_unique_deck_conversation*.sql
 !supabase/migrations/*fix_get_replacement_candidates_types*.sql
+!supabase/migrations/*scrub_false_hand_trap_bits*.sql
 !supabase/migrations/*remote_history_stub*.sql

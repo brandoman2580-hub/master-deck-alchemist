@@ -22,7 +22,10 @@ import {
   fingerprintHand,
   refuseIfEmptyPoolForAdds,
 } from "./hardening.ts";
-import { fetchQueryAwareCandidatePool } from "./candidate-pool.ts";
+import {
+  fetchQueryAwareCandidatePool,
+  refineCandidatesForIntent,
+} from "./candidate-pool.ts";
 import {
   alignRecommendationsToAnswer,
   buildDeckManifest,
@@ -850,6 +853,10 @@ async function handleChatRequest(args: {
       allCards.map((c) => ({ id: c.id, name: c.name })),
     );
 
+    const primaryArchetype =
+      facts.diagnostics.strategyFit.primaryArchetype ??
+      manifest.summary.primaryArchetype;
+
     // Rebuild a fresh query-aware candidate pool for every prompt
     const rawCandidatePool = await fetchQueryAwareCandidatePool({
       supabaseUrl,
@@ -858,9 +865,7 @@ async function handleChatRequest(args: {
       deckId,
       format,
       queryIntent,
-      primaryArchetype:
-        facts.diagnostics.strategyFit.primaryArchetype ??
-        manifest.summary.primaryArchetype,
+      primaryArchetype,
     });
 
     let variantsBlock = "";
@@ -994,24 +999,32 @@ async function handleChatRequest(args: {
       ...extraLookupCards,
     ];
 
-    // Merge synergy-retrieved + verified out-of-deck cards into the candidate pool
-    const combinedRawCandidates: GroundedCandidate[] = [
-      ...rawCandidatePool,
-      ...retrieved.map((r) => ({
-        cardId: String(r.card.id),
-        name: r.card.name,
-        type: r.card.type,
-        archetype: r.card.archetype ?? null,
-        desc: r.card.desc,
-      })),
-      ...extraLookupCards.map((c) => ({
-        cardId: String(c.id),
-        name: c.name,
-        type: c.type,
-        archetype: c.archetype ?? null,
-        desc: c.desc,
-      })),
-    ];
+    // Merge synergy-retrieved + verified out-of-deck cards into the candidate pool,
+    // then re-apply intent refinement so discover_synergy RAG cannot smuggle
+    // off-role traps (e.g. Tearlaments Cryme) into a hand_traps chip prompt.
+    const combinedRawCandidates: GroundedCandidate[] = refineCandidatesForIntent(
+      [
+        ...rawCandidatePool.map((c) => ({ ...c, source: "rpc" as const })),
+        ...retrieved.map((r) => ({
+          cardId: String(r.card.id),
+          name: r.card.name,
+          type: r.card.type,
+          archetype: r.card.archetype ?? null,
+          desc: r.card.desc,
+          source: "text_search" as const,
+        })),
+        ...extraLookupCards.map((c) => ({
+          cardId: String(c.id),
+          name: c.name,
+          type: c.type,
+          archetype: c.archetype ?? null,
+          desc: c.desc,
+          source: "text_search" as const,
+        })),
+      ],
+      queryIntent,
+      primaryArchetype,
+    );
 
     let filteredPool = filterCandidatePool({
       candidates: combinedRawCandidates,
