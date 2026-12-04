@@ -40,6 +40,7 @@ import {
   selectRelevantCardTexts,
   type GroundedCandidate,
 } from "./grounding.ts";
+import { resolveStrategistConversation } from "./conversation-lifecycle.ts";
 import {
   commitUncachedEdgeCall,
   evaluateEdgeStrategistCall,
@@ -626,19 +627,21 @@ async function handleChatRequest(args: {
       side: deck.sideDeck,
     };
 
-    const { data: convId, error: convError } = await supabase.rpc(
-      "get_or_create_conversation",
-      {
-        p_deck_id: deckId,
-        p_user_id: userId,
-        p_deck_snapshot: deckSnapshot,
-      },
-    );
-
-    if (convError || !convId) {
+    let actualConversationId: string;
+    let isNewConversation = false;
+    try {
+      const resolved = await resolveStrategistConversation(supabase, {
+        conversationId: isUuid(conversationId) ? conversationId : undefined,
+        deckId,
+        userId,
+        deckSnapshot,
+      });
+      actualConversationId = resolved.conversationId;
+      isNewConversation = resolved.isNew;
+    } catch (convErr) {
       console.error(
-        "[strategist] get_or_create_conversation failed:",
-        convError?.message ?? "no id returned",
+        "[strategist] conversation resolve failed:",
+        convErr instanceof Error ? convErr.message : convErr,
       );
       return jsonError(503, {
         error: "Strategist could not open your chat history right now. Try again.",
@@ -647,10 +650,6 @@ async function handleChatRequest(args: {
         remaining_budget: guard.remainingBudget,
       });
     }
-
-    const actualConversationId =
-      isUuid(conversationId) ? conversationId : convId;
-    const isNewConversation = !conversationId;
 
     if (guard.cacheHit) {
       const { conversation_id: _cachedConvId, ...cachedPayload } = guard.response;

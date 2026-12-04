@@ -25,6 +25,8 @@ interface ChatInterfaceProps {
   currentDeck: DeckType;
   deckFormat: DeckMode;
   conversationId?: string;
+  /** Bumped by parent on New Conversation so the thread wipes cleanly. */
+  threadEpoch?: number;
   onConversationChange?: (conversationId: string | undefined) => void;
   isAuthenticated?: boolean;
   isDeckEmpty?: boolean;
@@ -37,6 +39,7 @@ export function ChatInterface({
   currentDeck,
   deckFormat,
   conversationId: externalConversationId,
+  threadEpoch = 0,
   onConversationChange,
   isAuthenticated = false,
   isDeckEmpty = false,
@@ -61,6 +64,7 @@ export function ChatInterface({
     currentDeckId: currentDeck.id,
     externalConversationId,
     onConversationChange,
+    threadEpoch,
   });
 
   const handleRecommendedCardIds = useCallback((ids: number[]) => {

@@ -360,6 +360,51 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
     );
   });
 
+  it("New Conversation / close wipes the prior thread so it does not pile into the next (T-19)", async () => {
+    const convUuid = "770e8400-e29b-41d4-a716-446655440002";
+    mockGetConversationMessages.mockResolvedValueOnce([
+      {
+        id: "m1",
+        role: "user",
+        content: "First conversation prompt",
+        sequence_number: 1,
+        timestamp: "2026-12-01T10:00:00.000Z",
+      },
+      {
+        id: "m2",
+        role: "assistant",
+        content: "First conversation answer",
+        sequence_number: 2,
+        timestamp: "2026-12-01T10:00:02.000Z",
+      },
+    ]);
+
+    const { result, rerender } = renderHook(
+      ({ externalId, epoch }: { externalId?: string; epoch: number }) =>
+        useDeckAssistantPersistence({
+          currentDeckId: LIVE_DECK.id,
+          externalConversationId: externalId,
+          threadEpoch: epoch,
+        }),
+      { initialProps: { externalId: convUuid as string | undefined, epoch: 0 } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.messages).toHaveLength(2);
+    });
+
+    // Simulate History → New Conversation: clear id + bump epoch
+    rerender({ externalId: undefined, epoch: 1 });
+
+    await waitFor(() => {
+      expect(result.current.messages).toHaveLength(0);
+      expect(result.current.conversationId).toBeUndefined();
+    });
+    expect(
+      localStorage.getItem(`deck-assistant-conversation-${LIVE_DECK.id}`),
+    ).toBeNull();
+  });
+
   it("posts telemetry feedback to the recommendation-feedback Edge Function with Bearer auth", async () => {
     const origUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const origFetch = global.fetch;
@@ -441,7 +486,9 @@ describe("PR5b Strategist client, history, feedback, budget lock, and typography
       expect(helpfulButtons).toHaveLength(1);
 
       const prose = screen.getByText("You run 2 copies.");
-      expect(prose.className).toContain("font-open-sans");
+      const markdownRoot = prose.closest('[data-testid="assistant-markdown"]');
+      expect(markdownRoot).toBeTruthy();
+      expect(markdownRoot?.className).toContain("font-open-sans");
 
       fireEvent.click(helpfulButtons[0]);
 

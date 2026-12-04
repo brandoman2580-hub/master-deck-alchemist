@@ -372,6 +372,35 @@ describe("PR5b Strategist grounding", () => {
     expect(cleaned).toContain("Sage with Eyes of Blue");
   });
 
+  it("strips variant/candidate/passcode card ids from player-facing answers (T-25)", () => {
+    const cleaned = sanitizeUserFacingAnswer(
+      "Try Ash Blossom (variant 14558127) or Imperm candidate 27204311; avoid passcode 89631139 and card id 37478723.",
+    );
+    expect(cleaned).not.toMatch(/14558127/);
+    expect(cleaned).not.toMatch(/27204311/);
+    expect(cleaned).not.toMatch(/89631139/);
+    expect(cleaned).not.toMatch(/37478723/);
+    expect(cleaned).not.toMatch(/\bvariant\b/i);
+    expect(cleaned).not.toMatch(/\bcandidate\b/i);
+    expect(cleaned).not.toMatch(/\bpasscode\b/i);
+    expect(cleaned).toContain("Ash Blossom");
+    expect(cleaned).toContain("Imperm");
+  });
+
+  it("normalizes mid-flow bold headings and cramped lists into scannable markdown (T-12)", () => {
+    const cleaned = sanitizeUserFacingAnswer(
+      "Here is the plan. **Consistency** Cut Bingo Machine. - Ash Blossom - Infinite Impermanence **Next step** Ask going first or second.",
+    );
+    expect(cleaned).toContain("**Consistency**");
+    expect(cleaned.indexOf("**Consistency**")).toBeGreaterThan(
+      cleaned.indexOf("plan."),
+    );
+    expect(cleaned).toMatch(/\*\*Consistency\*\*\n/);
+    expect(cleaned).toMatch(/\n- Ash Blossom/);
+    expect(cleaned).toMatch(/\n- Infinite Impermanence/);
+    expect(cleaned).toMatch(/\n\n\*\*Next step\*\*/);
+  });
+
   it("keeps natural-language deck, matchup, and ED summon queries in bounds", () => {
     const prompts = [
       "make it better",

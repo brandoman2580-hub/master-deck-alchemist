@@ -7,6 +7,8 @@ interface UseDeckAssistantPersistenceOptions {
   currentDeckId: string | undefined;
   externalConversationId?: string;
   onConversationChange?: (conversationId: string | undefined) => void;
+  /** Incremented by parent on "New Conversation" to force a clean thread. */
+  threadEpoch?: number;
 }
 
 function storageKey(deckId: string): string {
@@ -19,11 +21,14 @@ function storageKey(deckId: string): string {
  *   so mount-gate placeholders (`ssr-live-deck-placeholder`, `temp`) never
  *   trigger invalid-UUID queries.
  * - Loads full server message history when a past conversation is selected.
+ * - New Conversation / close must wipe the in-memory thread and localStorage so
+ *   the previous conversation never piles into the next one (T-19).
  */
 export function useDeckAssistantPersistence({
   currentDeckId,
   externalConversationId,
   onConversationChange,
+  threadEpoch = 0,
 }: UseDeckAssistantPersistenceOptions) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversationId, setConversationId] = useState<string | undefined>(
@@ -34,13 +39,30 @@ export function useDeckAssistantPersistence({
   const onConversationChangeRef = useRef(onConversationChange);
   onConversationChangeRef.current = onConversationChange;
   const loadedServerConvRef = useRef<string | undefined>(undefined);
+  const skipPersistRef = useRef(false);
+  const prevExternalRef = useRef<string | undefined>(externalConversationId);
+  const prevEpochRef = useRef(threadEpoch);
+
+  const wipeLocalThread = useCallback(() => {
+    skipPersistRef.current = true;
+    loadedServerConvRef.current = undefined;
+    setMessages([]);
+    setConversationId(undefined);
+    setHistoryError(null);
+    if (typeof window !== "undefined" && isValidUuid(currentDeckId)) {
+      try {
+        localStorage.removeItem(storageKey(currentDeckId));
+      } catch {
+        // ignore
+      }
+    }
+  }, [currentDeckId]);
 
   // Restore local thread when switching to a real saved deck
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (!isValidUuid(currentDeckId)) {
-      setMessages([]);
-      setConversationId(undefined);
+      wipeLocalThread();
       setIsLoadingHistory(false);
       return;
     }
@@ -76,24 +98,34 @@ export function useDeckAssistantPersistence({
     } finally {
       setIsLoadingHistory(false);
     }
-  }, [currentDeckId]);
+  }, [currentDeckId, wipeLocalThread]);
+
+  // Explicit New Conversation / close: parent bumps threadEpoch
+  useEffect(() => {
+    if (threadEpoch === prevEpochRef.current) return;
+    prevEpochRef.current = threadEpoch;
+    if (threadEpoch > 0) {
+      wipeLocalThread();
+      onConversationChangeRef.current?.(undefined);
+    }
+  }, [threadEpoch, wipeLocalThread]);
 
   // Hydrate server messages when user selects a past conversation (or clears for a new one)
   useEffect(() => {
+    const prevExternal = prevExternalRef.current;
+    prevExternalRef.current = externalConversationId;
+
+    // Transition from an active conversation → undefined means "New Conversation"
+    if (
+      externalConversationId === undefined &&
+      prevExternal !== undefined &&
+      isValidUuid(prevExternal)
+    ) {
+      wipeLocalThread();
+      return;
+    }
+
     if (externalConversationId === undefined) {
-      if (loadedServerConvRef.current !== undefined) {
-        loadedServerConvRef.current = undefined;
-        setConversationId(undefined);
-        setMessages([]);
-        setHistoryError(null);
-        if (typeof window !== "undefined" && isValidUuid(currentDeckId)) {
-          try {
-            localStorage.removeItem(storageKey(currentDeckId));
-          } catch {
-            // ignore
-          }
-        }
-      }
       return;
     }
 
@@ -111,6 +143,7 @@ export function useDeckAssistantPersistence({
     let cancelled = false;
     setIsLoadingHistory(true);
     setHistoryError(null);
+    skipPersistRef.current = true;
 
     getConversationMessages(externalConversationId)
       .then((serverMessages) => {
@@ -125,6 +158,7 @@ export function useDeckAssistantPersistence({
             recommendations: msg.recommendations,
           })),
         );
+        skipPersistRef.current = false;
       })
       .catch((err) => {
         if (cancelled) return;
@@ -133,6 +167,7 @@ export function useDeckAssistantPersistence({
             ? err.message
             : "Failed to load conversation messages.",
         );
+        skipPersistRef.current = false;
       })
       .finally(() => {
         if (!cancelled) {
@@ -143,11 +178,18 @@ export function useDeckAssistantPersistence({
     return () => {
       cancelled = true;
     };
-  }, [externalConversationId, currentDeckId]);
+  }, [externalConversationId, currentDeckId, wipeLocalThread]);
 
   // Sync active thread to localStorage for valid saved decks only
   useEffect(() => {
     if (typeof window === "undefined" || !isValidUuid(currentDeckId)) return;
+    if (skipPersistRef.current) {
+      // Allow persistence again once the thread is intentionally empty after a wipe
+      if (messages.length === 0 && !conversationId) {
+        skipPersistRef.current = false;
+      }
+      return;
+    }
     try {
       localStorage.setItem(
         storageKey(currentDeckId),
@@ -159,19 +201,9 @@ export function useDeckAssistantPersistence({
   }, [messages, conversationId, currentDeckId]);
 
   const clearConversation = useCallback(() => {
-    loadedServerConvRef.current = undefined;
-    setMessages([]);
-    setConversationId(undefined);
-    setHistoryError(null);
+    wipeLocalThread();
     onConversationChangeRef.current?.(undefined);
-    if (typeof window !== "undefined" && isValidUuid(currentDeckId)) {
-      try {
-        localStorage.removeItem(storageKey(currentDeckId));
-      } catch {
-        // ignore
-      }
-    }
-  }, [currentDeckId]);
+  }, [wipeLocalThread]);
 
   return {
     messages,
@@ -180,6 +212,7 @@ export function useDeckAssistantPersistence({
     setConversationId: (id: string | undefined) => {
       loadedServerConvRef.current = id;
       setConversationId(id);
+      skipPersistRef.current = false;
     },
     isLoadingHistory,
     historyError,

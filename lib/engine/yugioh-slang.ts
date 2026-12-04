@@ -333,6 +333,11 @@ export function stripEngineerMetrics(text: string): string {
   out = out.replace(/\(\s*evidence:\s*[^)]*\)/gi, "");
   out = out.replace(/\bevidence:\s*[\w.:,-]+/gi, "");
   out = out.replace(/\b(?:condition|variant|facts|coverage|collision|coach|card):[\w.:-]+/gi, "");
+  out = out.replace(
+    /\b(?:variant|candidate|passcode|card[_\s-]?id|card\s*#)\s*[:=#-]?\s*\d{5,}\b/gi,
+    "",
+  );
+  out = out.replace(/\(\s*(?:id|passcode|variant|candidate)\s*[:=]?\s*\d{5,}\s*\)/gi, "");
   out = out.replace(/\(\s*[%.,;\s]*\)/g, "");
   return out
     .replace(/[ \t]{2,}/g, " ")
