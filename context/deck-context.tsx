@@ -48,7 +48,7 @@ interface DeckContextType {
   addCardToDeck: (card: Card, deckType: DeckSection) => void;
   removeCardFromDeck: (cardId: string, deckType: DeckSection) => void;
   clearDeck: (deckFormat?: DeckFormat) => void;
-  saveDeck: (deckData?: ClientDeck) => Promise<void>;
+  saveDeck: (deckData?: ClientDeck) => Promise<string | null>;
   loadDeck: (id: string) => Promise<void>;
   copyDeck: (
     sourceDeck: ClientDeck,
@@ -205,16 +205,17 @@ export function DeckProvider({ children }: { children: ReactNode }) {
   }, [invalidate]);
 
   const saveDeck = useCallback(
-    async (deckData?: ClientDeck) => {
+    async (deckData?: ClientDeck): Promise<string | null> => {
       if (saveInFlightRef.current) {
         pendingResaveRef.current = true;
-        return;
+        return currentDeckRef.current?.id ?? null;
       }
 
       const store = useLiveDeckStore.getState();
       store.setLoading(true);
       store.setError(null);
       saveInFlightRef.current = true;
+      let savedDeckId: string | null = null;
 
       try {
         // Prefer synced Zustand user — avoid auth/v1/user on every autosave.
@@ -260,6 +261,7 @@ export function DeckProvider({ children }: { children: ReactNode }) {
 
           await saveDeckToSupabase(validatedDeck, userId, { isNewDeckId });
           knownPersistedIdsRef.current.add(validatedDeck.id);
+          savedDeckId = validatedDeck.id;
 
           // Never replace main/extra/side from the save payload — a newer local
           // add can land while this request is in flight (merge-after-save).
@@ -318,6 +320,7 @@ export function DeckProvider({ children }: { children: ReactNode }) {
         saveInFlightRef.current = false;
         useLiveDeckStore.getState().setLoading(false);
       }
+      return savedDeckId;
     },
     [queryClient],
   );

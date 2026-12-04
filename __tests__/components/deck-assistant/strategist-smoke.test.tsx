@@ -38,6 +38,7 @@ describe("Strategist smoke — Card Library entry", () => {
     await user.click(screen.getByRole("button", { name: /Tune ratios/i }));
     expect(onSelect).toHaveBeenCalledWith(
       expect.stringMatching(/ratios/i),
+      { mode: "tune_copies", trigger: "tune_ratios" },
     );
   });
 

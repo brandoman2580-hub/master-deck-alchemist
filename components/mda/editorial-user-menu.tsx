@@ -13,6 +13,7 @@ import {
   EditorialMenuTrigger,
 } from "@/app/deck-archives/editorial-ui";
 import "@/app/deck-archives/archives-screen.css";
+import { clearSignedInDeckState } from "@/lib/deck/clear-signed-in-deck-state";
 
 const supabase = createClient();
 
@@ -44,6 +45,7 @@ export function EditorialUserMenu(): ReactNode {
 
   const handleLogout = async (): Promise<void> => {
     await supabase.auth.signOut();
+    clearSignedInDeckState();
     globalThis.location.reload();
   };
 

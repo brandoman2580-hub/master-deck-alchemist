@@ -3,7 +3,7 @@
  * Client mirror of edge coach-guardrails (pure helpers for Jest).
  */
 
-import { EvidenceIds } from "./assistant-contract";
+import { clampAnswerAtBoundary, EvidenceIds } from "./assistant-contract";
 import type {
   DeckCoachResponse,
   EvidenceClaim,
@@ -181,7 +181,7 @@ export function sanitizeCoachEvidence(
 
   return {
     ...coach,
-    answer: answer.slice(0, 2400),
+    answer: clampAnswerAtBoundary(answer),
     evidence: evidence.slice(0, 12),
     limitations: limitations.slice(0, 5),
     confidence,

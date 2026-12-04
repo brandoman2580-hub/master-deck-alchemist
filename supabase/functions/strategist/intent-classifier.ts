@@ -25,13 +25,13 @@ MODES:
 QA_FOCUS (when inferred_mode=qa):
 - consistency | resilience | construction | play_line | anti_synergy | meta_matchup | side_plan | general
 
-OUT OF BOUNDS (is_out_of_bounds=true) — do not invent strategy:
+OUT OF BOUNDS (is_out_of_bounds=true) — ONLY for clearly unsupported requests:
 - freeform_build: build a deck from scratch / step-by-step beat a friend's deck
 - meta_tier: best deck / tier list / format meta rankings
 - rules_judge: Damage Step / chain timing / judge calls
 - image_or_unsaved: screenshot or random card image fitting
-- off_domain: weather, news, homework, jokes — anything outside deck + card library
-- other: anything else outside saved-deck coaching
+- off_domain: weather, news, homework, recipes, coding, jokes — anything unrelated to Yu-Gi-Oh decks/cards
+NEVER mark vague deck improvement prompts ("make it better", "help fix this"), Extra Deck summoning questions ("how do I summon Blue-Eyes Ultimate Spirit Dragon"), card count questions, or matchup strategy asks ("vs snake-eye what do I do") as out of bounds — route those in-bounds!
 
 RULES:
 - "Why is my deck bricking?" → qa, qa_focus=consistency, is_out_of_bounds=false
@@ -120,7 +120,21 @@ export async function classifyIntent(args: {
       signal: controller.signal,
     });
     const classified = parseIntentClassification(extractJson(content));
-    if (classified) return classified;
+    if (classified) {
+      if (
+        classified.is_out_of_bounds &&
+        classified.oob_reason === "other" &&
+        !earlyOob.is_out_of_bounds
+      ) {
+        return {
+          ...classified,
+          is_out_of_bounds: false,
+          oob_reason: null,
+          inferred_mode: earlyOob.inferred_mode,
+        };
+      }
+      return classified;
+    }
   } catch (err) {
     console.warn("Intent classifier failed; using heuristics:", err);
   } finally {

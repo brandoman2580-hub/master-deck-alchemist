@@ -35,7 +35,10 @@ import {
 } from "./restrictions.ts";
 import { evaluateBanlistLegality } from "./synergy-eligibility.ts";
 import { FACTS_SCHEMA_VERSION } from "../_shared/engine/types.ts";
-import { detectHeuristicRoleSlugs } from "../_shared/engine/card-role-heuristics.ts";
+import {
+  detectHeuristicRoleSlugs,
+  isRoleAllowedForCardType,
+} from "../_shared/engine/card-role-heuristics.ts";
 
 const DEFAULT_ITERATIONS = 2500;
 const VARIANT_ITERATIONS = 1200;
@@ -157,7 +160,9 @@ export function buildTaggedMainDeck(
   const expanded: TaggedMainCard[] = [];
   for (const entry of deck.mainDeck) {
     const card = cardMap.get(entry.cardId);
-    const curated = weightByCard.get(String(entry.cardId));
+    const curated = weightByCard
+      .get(String(entry.cardId))
+      ?.filter((r) => isRoleAllowedForCardType(r.role, card?.type));
     let isStarter = false;
     let isExtender = false;
     let isHandTrap = false;
@@ -207,7 +212,9 @@ function buildDiagnostics(
     const card = cardMap.get(entry.cardId);
     if (!card) continue;
     const count = entry.count ?? 1;
-    const curated = weightByCard.get(String(entry.cardId));
+    const curated = weightByCard
+      .get(String(entry.cardId))
+      ?.filter((r) => isRoleAllowedForCardType(r.role, card.type));
     if (curated?.length) {
       for (const w of curated) {
         if (w.role === "Starter") coverage.starters += count;
@@ -245,11 +252,17 @@ function buildDiagnostics(
 
   const collisions: Collision[] = [];
   const mainSize = deck.mainDeck.reduce((s, c) => s + (c.count ?? 1), 0);
-  if (mainSize > 40) {
+  if (mainSize > 60) {
     collisions.push({
-      code: "MAIN_OVER_MINIMUM",
-      severity: "info",
-      message: `Main deck is ${mainSize} cards; 40 maximizes draw consistency.`,
+      code: "MAIN_OVER_MAXIMUM",
+      severity: "warning",
+      message: `Main deck is ${mainSize} cards; maximum legal size is 60.`,
+    });
+  } else if (mainSize > 0 && mainSize < 40) {
+    collisions.push({
+      code: "MAIN_UNDER_MINIMUM",
+      severity: "warning",
+      message: `Main deck is ${mainSize} cards; minimum legal size is 40.`,
     });
   }
   if (mainSize >= 40 && coverage.starters < 6) {
@@ -288,11 +301,19 @@ function buildDiagnostics(
     }),
   );
 
+  const seenBossKeys = new Set<string>();
+  const uniqueBosses = bosses.filter((b) => {
+    const k = `${b.zone}:${b.name.toLowerCase()}`;
+    if (seenBossKeys.has(k)) return false;
+    seenBossKeys.add(k);
+    return true;
+  });
+
   return {
     collisions,
     roleCoverage: coverage,
     strategyFit,
-    bosses,
+    bosses: uniqueBosses,
     restrictions,
   };
 }

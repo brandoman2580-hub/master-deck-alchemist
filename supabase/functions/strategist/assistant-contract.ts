@@ -190,9 +190,39 @@ export const CoachRecommendationCardSchema = z.object({
   effectLines: z.array(z.string().max(400)).max(4).optional(),
 });
 
+/**
+ * Upper bound for coach prose. A full per-card role breakdown of a 60-card deck
+ * runs past 2,400 chars, and exceeding the schema cap used to force a mid-word cut.
+ */
+export const MAX_COACH_ANSWER_CHARS = 6000;
+
+/**
+ * Trim to `max` chars at the last sentence or line break so the reply never
+ * ends mid-word; falls back to the last word boundary plus an ellipsis.
+ */
+export function clampAnswerAtBoundary(
+  text: string,
+  max: number = MAX_COACH_ANSWER_CHARS,
+): string {
+  if (text.length <= max) return text;
+  const window = text.slice(0, max);
+  const sentenceEnd = Math.max(
+    window.lastIndexOf(". "),
+    window.lastIndexOf("! "),
+    window.lastIndexOf("? "),
+    window.lastIndexOf(".\n"),
+    window.lastIndexOf("\n"),
+  );
+  if (sentenceEnd >= max * 0.6) {
+    return window.slice(0, sentenceEnd + 1).trimEnd();
+  }
+  const wordEnd = window.lastIndexOf(" ");
+  return `${window.slice(0, wordEnd > 0 ? wordEnd : max - 1).trimEnd()}…`;
+}
+
 export const DeckCoachResponseSchema = z.object({
   mode: z.enum(RESOLVED_ASSISTANT_MODES),
-  answer: z.string().min(1).max(2400),
+  answer: z.string().min(1).max(MAX_COACH_ANSWER_CHARS),
   confidence: z.enum(["high", "medium", "low"]),
   limitations: z.array(z.string().max(300)).max(5),
   evidence: z.array(EvidenceClaimSchema).min(1).max(12),

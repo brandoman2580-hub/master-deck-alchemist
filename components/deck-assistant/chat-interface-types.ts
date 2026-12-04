@@ -4,6 +4,7 @@ export interface Message {
   content: string;
   timestamp: Date;
   recommendations?: Recommendation[];
+  isError?: boolean;
 }
 
 export interface Recommendation {

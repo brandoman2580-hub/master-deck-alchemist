@@ -284,13 +284,15 @@ export function extractCandidateCardNames(
     if (m[1]) out.push(m[1].trim());
   }
 
-  // Capitalized multi-word phrases (common card name shape)
+  // Capitalized multi-word phrases including hyphenated Yu-Gi-Oh names
   const caps = question.matchAll(
-    /\b([A-Z][a-z]+(?:\s+(?:of|the|and|&)?\s*[A-Z][a-z]+){0,5})\b/g,
+    /\b([A-Z][a-zA-Z0-9'-]+(?:[\s-]+(?:of|the|and|&|in|on|to|for|with|from)?[\s-]*[A-Z][a-zA-Z0-9'-]+){0,7})\b/g,
   );
   for (const m of caps) {
     const phrase = m[1]?.trim();
-    if (!phrase || phrase.split(/\s+/).length < 2) continue;
+    if (!phrase || (phrase.split(/[\s-]+/).length < 2 && !phrase.includes("-"))) {
+      continue;
+    }
     // Skip common sentence starters
     if (
       /^(What|Why|How|Where|When|Which|Show|Find|Convert|Optimize|Bridge|Rework)\b/i

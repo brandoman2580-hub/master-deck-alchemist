@@ -21,6 +21,8 @@ import {
 } from "@/components/ui/tooltip";
 import { useUserStore } from "@/store/useUserStore";
 import { openLoginModal } from "@/lib/helpers";
+import { isValidUuid } from "@/lib/utils/uuid";
+import { Badge } from "@/components/ui/badge";
 
 interface DeckAssistantProps {
   currentDeck: DeckType;
@@ -59,9 +61,11 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
     setIsHistoryModalCollapsed(true);
   };
 
+  const canLoadHistory = isAuthenticated && isValidUuid(currentDeck.id);
+
   return (
     <div className="flex flex-col relative h-[calc(100vh-250px)]">
-      {/* History Toggle Button */}
+      {/* History, Info & Beta Header Controls */}
       <div className="absolute top-4 left-4 z-30 flex items-center gap-2">
         <TooltipProvider>
           <Tooltip>
@@ -77,15 +81,16 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
                   }
                 }}
                 disabled={!isAuthenticated}
+                aria-label="Conversation history"
                 className={`h-8 w-8 bg-white/10 border border-white/20 text-white ${
                   isAuthenticated
                     ? "hover:bg-white/15"
                     : "opacity-50 cursor-not-allowed relative group"
                 }`}
               >
-                <History className="h-4 w-4" />
+                <History className="h-4 w-4" aria-hidden="true" />
                 {!isAuthenticated && (
-                  <Lock className="h-3 w-3 absolute -top-0.5 -right-0.5 text-red-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  <Lock className="h-3 w-3 absolute -top-0.5 -right-0.5 text-red-400 opacity-0 group-hover:opacity-100 transition-opacity" aria-hidden="true" />
                 )}
               </Button>
             </TooltipTrigger>
@@ -117,9 +122,9 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
                 }`}
                 aria-label="How to use Strategist"
               >
-                <Info className="h-4 w-4" />
+                <Info className="h-4 w-4" aria-hidden="true" />
                 {!isAuthenticated && (
-                  <Lock className="h-3 w-3 absolute -top-0.5 -right-0.5 text-red-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  <Lock className="h-3 w-3 absolute -top-0.5 -right-0.5 text-red-400 opacity-0 group-hover:opacity-100 transition-opacity" aria-hidden="true" />
                 )}
               </Button>
             </TooltipTrigger>
@@ -130,10 +135,16 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
             )}
           </Tooltip>
         </TooltipProvider>
+        <Badge
+          variant="outline"
+          className="h-6 px-2 text-xs font-medium tracking-wide border-cyan-400/40 bg-cyan-500/10 text-cyan-200"
+        >
+          Beta
+        </Badge>
       </div>
 
       {/* Conversation History Dialog */}
-      {isAuthenticated && currentDeck.id && currentDeck.id !== "temp" && currentDeck.id !== "" && (
+      {canLoadHistory && currentDeck.id && (
         <ConversationHistoryModal
           deckId={currentDeck.id}
           currentConversationId={conversationId}
@@ -160,57 +171,56 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
       <Dialog open={isInfoDialogOpen} onOpenChange={setIsInfoDialogOpen}>
         <DialogContent className="max-w-2xl bg-white/10 border border-white/20 backdrop-blur-xl">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold text-white flex items-center gap-2">
-              <Info className="h-5 w-5 text-white/80" />
+            <DialogTitle className="font-heading text-xl font-bold text-white flex items-center gap-2">
+              <Info className="h-5 w-5 text-white/80" aria-hidden="true" />
               How to Use Strategist
             </DialogTitle>
-            <DialogDescription className="text-white/80 pt-2">
-              Get ratio and tech advice grounded in legal replacement candidates for your saved deck.
+            <DialogDescription className="font-open-sans text-white/80 pt-2 leading-relaxed">
+              Get deck analysis, summoning breakdowns, and card suggestions grounded in your live deck and official card texts.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 text-sm text-white/90 max-h-[60vh] overflow-y-auto pr-2 pt-4">
+          <div className="font-open-sans space-y-4 text-sm text-white/90 leading-relaxed [text-wrap:pretty] max-h-[60vh] overflow-y-auto pr-2 pt-4">
             <section className="space-y-2">
-              <h3 className="font-semibold text-white/90 text-base">
+              <h3 className="font-heading font-semibold text-white/90 text-base">
                 Getting Started
               </h3>
               <p className="leading-relaxed text-white/80">
-                Strategist reads the deck you have open and suggests cuts, adds, and ratio changes
-                from the legal candidate pool. Sign in and keep cards on your deck profile to use it.
+                Strategist reads the exact live deck you have open (Main, Extra, and Side) along with official card text for cards you ask about. Sign in and keep cards on your deck profile to use it.
               </p>
             </section>
 
             <section className="space-y-2">
-              <h3 className="font-semibold text-white/90 text-base">
+              <h3 className="font-heading font-semibold text-white/90 text-base">
                 Asking Good Questions
               </h3>
               <ul className="list-disc pl-5 space-y-1 text-white/80">
-                <li><strong>Card Ratios:</strong> "How can I adjust my card ratios to improve consistency?"</li>
-                <li><strong>Power Level:</strong> "What cards can I add to increase my deck's power?"</li>
-                <li><strong>Specific Needs:</strong> "I need more hand traps" or "Help me find better starters"</li>
-                <li><strong>Deck Optimization:</strong> "What should I cut to make room for X?"</li>
+                <li><strong>Card Ratios:</strong> &ldquo;How can I adjust my card ratios to improve consistency?&rdquo;</li>
+                <li><strong>Extra Deck Materials:</strong> &ldquo;How do I summon Blue-Eyes Ultimate Spirit Dragon in this list?&rdquo;</li>
+                <li><strong>Specific Needs:</strong> &ldquo;Which hand traps fit this deck going second?&rdquo;</li>
+                <li><strong>Deck Optimization:</strong> &ldquo;What should I cut and add to strengthen this list?&rdquo;</li>
               </ul>
             </section>
 
             <section className="space-y-2">
-              <h3 className="font-semibold text-white/90 text-base">
+              <h3 className="font-heading font-semibold text-white/90 text-base">
                 Understanding Responses
               </h3>
               <p className="leading-relaxed text-white/80">
-                Strategist returns free-text advice plus structured recommendations when appropriate:
+                Strategist returns clear advice plus interactive Add cards matched to the legal out-of-deck cards mentioned in its answer:
               </p>
               <ul className="list-disc pl-5 space-y-1 text-white/80">
-                <li><strong>Ratio Suggestions:</strong> Specific copy changes like "Effect Veiler: 3 → 2"</li>
-                <li><strong>Card Recommendations:</strong> Adds drawn only from legal replacement candidates</li>
-                <li><strong>Limits:</strong> Five unique analyses, then a resume-later lock (cached repeats stay free)</li>
+                <li><strong>Exact Counts:</strong> Reads live Main, Extra, and Side copy counts</li>
+                <li><strong>Card Recommendations:</strong> Verified legal cards from the card database</li>
+                <li><strong>Beta Limits:</strong> Five unique analyses per 24 hours, then a temporary lock (cached repeats stay free)</li>
               </ul>
             </section>
 
             <section className="space-y-2">
-              <h3 className="font-semibold text-white/90 text-base">
+              <h3 className="font-heading font-semibold text-white/90 text-base">
                 Feedback
               </h3>
               <p className="leading-relaxed text-white/80">
-                Use 👍 or 👎 on Strategist responses to help improve future recommendations.
+                Use Helpful or Not helpful on Strategist responses to help improve future recommendations.
               </p>
             </section>
           </div>

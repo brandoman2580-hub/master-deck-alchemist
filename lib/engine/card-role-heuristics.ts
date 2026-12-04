@@ -35,8 +35,36 @@ export interface RoleCoverageSourceStats {
   curatedCoverageRatio: number;
 }
 
+/** Fusion / Synchro / Xyz / Link monsters (incl. Pendulum hybrids) live in the Extra Deck. */
+export function isExtraDeckMonsterType(type: string | null | undefined): boolean {
+  return /\b(fusion|synchro|xyz|link)\b/i.test(type || "");
+}
+
+const HAND_SELF_COST =
+  /\b(discard this card|this card from your hand|reveal this card in your hand)\b/;
+const OPPONENT_TURN_CONTEXT =
+  /\(quick effect\)|during your opponent's|during either player's|when a card or effect is activated|(if|when) your opponent (activates|normal|special|adds|draws)/;
+
+/**
+ * Hand trap = the card's own effect is used from the hand in response to the
+ * opponent. Both halves must sit in the same effect clause; a Quick Effect
+ * elsewhere in the text (e.g. Blue-Eyes Jet Dragon) does not count.
+ */
+function isHandActivatedDisruptionText(desc: string, type: string): boolean {
+  if (type.includes("spell")) return false;
+  if (type.includes("trap")) {
+    return desc.includes("activate this card from your hand");
+  }
+  const clauses = desc.split(/(?<=[.●])\s+|\n+/);
+  return clauses.some(
+    (clause) => HAND_SELF_COST.test(clause) && OPPONENT_TURN_CONTEXT.test(clause),
+  );
+}
+
 /**
  * Detect strategic roles from official card text (multi-label).
+ * Extra Deck monsters are never starters, extenders, or hand traps; Spells are
+ * never hand traps; Normal Monsters have no effect text to classify.
  */
 export function detectHeuristicRoleSlugs(
   card: HeuristicCardInput,
@@ -45,35 +73,43 @@ export function detectHeuristicRoleSlugs(
   const desc = (card.desc || "").toLowerCase();
   const type = (card.type || "").toLowerCase();
   const atk = Number(card.atk ?? 0);
+  const isNormal =
+    type.includes("normal monster") || type === "normal tuner monster";
+  const isExtraDeckMonster = isExtraDeckMonsterType(type);
+  const isMainDeckEngine = !isNormal && !isExtraDeckMonster;
+
+  const isHandActivatedDisruption =
+    isMainDeckEngine && isHandActivatedDisruptionText(desc, type);
+
+  if (isHandActivatedDisruption) {
+    roles.push("hand_trap");
+  }
 
   if (
-    desc.includes("search") ||
-    (desc.includes("add") && desc.includes("deck")) ||
-    (desc.includes("special summon") && desc.includes("deck"))
+    isMainDeckEngine &&
+    !isHandActivatedDisruption &&
+    (desc.includes("search") ||
+      (desc.includes("add") &&
+        desc.includes("from your deck") &&
+        desc.includes("to your hand")) ||
+      (desc.includes("special summon") && desc.includes("from your deck")) ||
+      (desc.includes("set 1") && desc.includes("from your deck")))
   ) {
     roles.push("starter");
   }
 
   if (
-    (desc.includes("special summon") &&
-      (desc.includes("hand") || desc.includes("gy") || desc.includes("graveyard"))) ||
-    desc.includes("send to") ||
-    desc.includes("mill") ||
-    (desc.includes("discard") && desc.includes("draw"))
+    isMainDeckEngine &&
+    !isHandActivatedDisruption &&
+    ((desc.includes("special summon") &&
+      (desc.includes("from your hand") ||
+        desc.includes("from your gy") ||
+        desc.includes("from your graveyard"))) ||
+      (desc.includes("send 1") && desc.includes("from your deck to the gy")) ||
+      desc.includes("mill") ||
+      (desc.includes("discard") && desc.includes("draw")))
   ) {
     roles.push("extender");
-  }
-
-  if (
-    ((desc.includes("negate") || desc.includes("destroy") || desc.includes("banish")) &&
-      (desc.includes("quick effect") ||
-        desc.includes("opponent") ||
-        desc.includes("either player's turn"))) ||
-    (desc.includes("hand") && desc.includes("quick effect")) ||
-    (type.includes("trap") &&
-      (desc.includes("negate") || desc.includes("when your opponent")))
-  ) {
-    roles.push("hand_trap");
   }
 
   if (
@@ -116,6 +152,27 @@ export function detectHeuristicRoleSlugs(
   }
 
   return [...new Set(roles)];
+}
+
+/**
+ * Reject curated role tags the card's printed type makes impossible, so a bad
+ * `card_strategy_weights` row cannot list an Extra Deck boss as a Starter or a
+ * Spell as a Hand Trap.
+ */
+export function isRoleAllowedForCardType(
+  role: CardRoleTag | string,
+  cardType: string | null | undefined,
+): boolean {
+  const type = (cardType || "").toLowerCase();
+  const isNormal =
+    type.includes("normal monster") || type === "normal tuner monster";
+  if (role === "Starter" || role === "Extender") {
+    return !isNormal && !isExtraDeckMonsterType(type);
+  }
+  if (role === "Hand Trap") {
+    return !isNormal && !isExtraDeckMonsterType(type) && !type.includes("spell");
+  }
+  return true;
 }
 
 /**

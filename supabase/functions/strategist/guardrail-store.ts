@@ -29,12 +29,14 @@ export type EdgeGuardrailEval<T> =
     response: T;
     remainingBudget: number;
     groqCalls: 0;
+    unlimited: boolean;
   }
   | {
     allowed: true;
     cacheHit: false;
     remainingBudget: number;
     groqCalls: 1;
+    unlimited: boolean;
   }
   | {
     allowed: false;
@@ -43,6 +45,35 @@ export type EdgeGuardrailEval<T> =
     remainingBudget: 0;
     groqCalls: 0;
   };
+
+/**
+ * Parse comma-separated user UUIDs from `STRATEGIST_UNLIMITED_USER_IDS`.
+ * Defaults to empty so all users stay on the 5/24h budget unless opted in.
+ */
+export function parseUnlimitedUserIds(
+  raw: string | undefined | null,
+): Set<string> {
+  if (!raw) return new Set();
+  return new Set(
+    raw
+      .split(",")
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0),
+  );
+}
+
+export function isUnlimitedUser(
+  userId: string,
+  rawAllowlist?: string | null,
+): boolean {
+  const normalized = userId?.trim().toLowerCase();
+  if (!normalized) return false;
+  const source =
+    rawAllowlist !== undefined
+      ? rawAllowlist
+      : Deno.env.get("STRATEGIST_UNLIMITED_USER_IDS");
+  return parseUnlimitedUserIds(source).has(normalized);
+}
 
 async function countRecentUncachedCalls(
   supabase: SupabaseClient,
@@ -62,6 +93,67 @@ async function countRecentUncachedCalls(
   return count ?? 0;
 }
 
+export interface EdgeBudgetStatus {
+  remainingBudget: number;
+  limit: number;
+  resetAtIso: string | null;
+  unlimited: boolean;
+}
+
+export async function getEdgeBudgetStatus(
+  supabase: SupabaseClient,
+  userId: string,
+  nowMs: number,
+  unlimitedUserIds?: string | null,
+): Promise<EdgeBudgetStatus> {
+  if (isUnlimitedUser(userId, unlimitedUserIds)) {
+    return {
+      remainingBudget: GROQ_UNCACHED_CALL_LIMIT,
+      limit: GROQ_UNCACHED_CALL_LIMIT,
+      resetAtIso: null,
+      unlimited: true,
+    };
+  }
+
+  const sinceIso = new Date(nowMs - GROQ_CACHE_TTL_MS).toISOString();
+  const { data, error } = await supabase
+    .from("strategist_call_log")
+    .select("created_at")
+    .eq("user_id", userId)
+    .gte("created_at", sinceIso)
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    console.warn("[strategist] budget status failed:", error.message);
+    return {
+      remainingBudget: GROQ_UNCACHED_CALL_LIMIT,
+      limit: GROQ_UNCACHED_CALL_LIMIT,
+      resetAtIso: null,
+      unlimited: false,
+    };
+  }
+
+  const rows = data ?? [];
+  const used = rows.length;
+  const remainingBudget = Math.max(0, GROQ_UNCACHED_CALL_LIMIT - used);
+  let resetAtIso: string | null = null;
+  if (remainingBudget === 0 && rows.length > 0) {
+    // A slot frees once enough rows age out that fewer than `limit` remain, so
+    // with more than `limit` rows (concurrent calls) the oldest is not enough.
+    const freeingRow = rows[Math.max(0, used - GROQ_UNCACHED_CALL_LIMIT)];
+    const freeingMs = Date.parse(String(freeingRow.created_at));
+    if (Number.isFinite(freeingMs)) {
+      resetAtIso = new Date(freeingMs + GROQ_CACHE_TTL_MS).toISOString();
+    }
+  }
+  return {
+    remainingBudget,
+    limit: GROQ_UNCACHED_CALL_LIMIT,
+    resetAtIso,
+    unlimited: false,
+  };
+}
+
 export async function remainingUncachedBudgetDb(
   supabase: SupabaseClient,
   userId: string,
@@ -69,6 +161,51 @@ export async function remainingUncachedBudgetDb(
 ): Promise<number> {
   const used = await countRecentUncachedCalls(supabase, userId, nowMs);
   return Math.max(0, GROQ_UNCACHED_CALL_LIMIT - used);
+}
+
+/**
+ * Two historical migrations create deck_assistant_cache with different payload
+ * columns (`suggestions` in 20260226, `result` in 20260318); both use
+ * `create table if not exists`, so the live column depends on apply order.
+ * The live project has `result` (jsonb NOT NULL) and no `suggestions`, so
+ * `result` is tried first; `suggestions` stays as a fallback for older databases.
+ */
+type CachePayloadColumn = "suggestions" | "result";
+const CACHE_WRITE_SHAPES: CachePayloadColumn[][] = [
+  ["result"],
+  ["suggestions"],
+  ["suggestions", "result"],
+];
+let resolvedWriteShape: CachePayloadColumn[] | null = null;
+
+/** Test hook: forget the payload column shape learned from a previous write. */
+export function resetAdviceCacheShapeForTests(): void {
+  resolvedWriteShape = null;
+}
+
+interface PostgrestLikeError {
+  code?: string;
+  message: string;
+  details?: string | null;
+  hint?: string | null;
+}
+
+function isShapeMismatchError(error: PostgrestLikeError): boolean {
+  return (
+    error.code === "PGRST204" ||
+    error.code === "42703" ||
+    error.code === "23502" ||
+    /column .* (does not exist|could not be found)/i.test(error.message)
+  );
+}
+
+function logCacheError(op: "read" | "write", error: PostgrestLikeError): void {
+  console.error(`[strategist] cache ${op} failed:`, {
+    code: error.code ?? null,
+    message: error.message,
+    details: error.details ?? null,
+    hint: error.hint ?? null,
+  });
 }
 
 export async function readAdviceCache<T>(
@@ -79,54 +216,78 @@ export async function readAdviceCache<T>(
   const { deckHash, queryHash } = splitCacheKey(cacheKey);
   const { data, error } = await supabase
     .from("deck_assistant_cache")
-    .select("result, created_at")
+    .select("*")
     .eq("deck_hash", deckHash)
     .eq("query_hash", queryHash)
     .maybeSingle();
 
-  if (error || !data?.result) {
-    if (error) {
-      console.warn("[strategist] cache read failed:", error.message);
-    }
+  if (error) {
+    logCacheError("read", error);
+    return null;
+  }
+  const row = data as Record<string, unknown> | null;
+  const payload = row?.result ?? row?.suggestions;
+  if (!row || payload == null) {
     return null;
   }
 
-  const createdAt = new Date(data.created_at as string).getTime();
+  const createdAt = new Date(row.created_at as string).getTime();
   if (Number.isFinite(createdAt) && nowMs - createdAt > GROQ_CACHE_TTL_MS) {
     return null;
   }
-  return data.result as T;
+  return payload as T;
 }
 
+/** Returns true when the row was stored. */
 export async function writeAdviceCache<T>(
   supabase: SupabaseClient,
   cacheKey: string,
   response: T,
-): Promise<void> {
+): Promise<boolean> {
   const { deckHash, queryHash } = splitCacheKey(cacheKey);
-  const { error } = await supabase.from("deck_assistant_cache").upsert(
-    {
+  const payload = response as unknown as Record<string, unknown>;
+  const shapes = resolvedWriteShape ? [resolvedWriteShape] : CACHE_WRITE_SHAPES;
+
+  for (const shape of shapes) {
+    const row: Record<string, unknown> = {
       deck_hash: deckHash,
       query_hash: queryHash,
-      result: response as unknown as Record<string, unknown>,
       created_at: new Date().toISOString(),
-    },
-    { onConflict: "deck_hash,query_hash" },
-  );
-  if (error) {
-    console.warn("[strategist] cache write failed:", error.message);
+    };
+    for (const column of shape) row[column] = payload;
+
+    const { error } = await supabase
+      .from("deck_assistant_cache")
+      .upsert(row, { onConflict: "deck_hash,query_hash" });
+    if (!error) {
+      resolvedWriteShape = shape;
+      return true;
+    }
+    if (!isShapeMismatchError(error)) {
+      logCacheError("write", error);
+      return false;
+    }
   }
+  resolvedWriteShape = null;
+  console.error(
+    "[strategist] cache write failed: deck_assistant_cache has neither a `suggestions` nor a `result` column",
+  );
+  return false;
 }
 
 export async function evaluateEdgeStrategistCall<T>(
   supabase: SupabaseClient,
-  input: { userId: string; cacheKey: string; nowMs: number },
+  input: {
+    userId: string;
+    cacheKey: string;
+    nowMs: number;
+    unlimitedUserIds?: string | null;
+  },
 ): Promise<EdgeGuardrailEval<T>> {
-  const remaining = await remainingUncachedBudgetDb(
-    supabase,
-    input.userId,
-    input.nowMs,
-  );
+  const unlimited = isUnlimitedUser(input.userId, input.unlimitedUserIds);
+  const remaining = unlimited
+    ? GROQ_UNCACHED_CALL_LIMIT
+    : await remainingUncachedBudgetDb(supabase, input.userId, input.nowMs);
   const cached = await readAdviceCache<T>(
     supabase,
     input.cacheKey,
@@ -139,9 +300,10 @@ export async function evaluateEdgeStrategistCall<T>(
       response: cached,
       remainingBudget: remaining,
       groqCalls: 0,
+      unlimited,
     };
   }
-  if (remaining <= 0) {
+  if (!unlimited && remaining <= 0) {
     return {
       allowed: false,
       reason: "budget_exhausted",
@@ -155,6 +317,7 @@ export async function evaluateEdgeStrategistCall<T>(
     cacheHit: false,
     remainingBudget: remaining,
     groqCalls: 1,
+    unlimited,
   };
 }
 
@@ -165,8 +328,9 @@ export async function commitUncachedEdgeCall<T>(
     cacheKey: string;
     response: T;
     nowMs: number;
+    unlimited?: boolean;
   },
-): Promise<{ remainingBudget: number }> {
+): Promise<{ remainingBudget: number; unlimited: boolean }> {
   const { error: logError } = await supabase.from("strategist_call_log").insert({
     user_id: input.userId,
     cache_key: input.cacheKey,
@@ -176,10 +340,16 @@ export async function commitUncachedEdgeCall<T>(
     console.warn("[strategist] call log insert failed:", logError.message);
   }
   await writeAdviceCache(supabase, input.cacheKey, input.response);
+  if (input.unlimited) {
+    return {
+      remainingBudget: GROQ_UNCACHED_CALL_LIMIT,
+      unlimited: true,
+    };
+  }
   const remainingBudget = await remainingUncachedBudgetDb(
     supabase,
     input.userId,
     input.nowMs,
   );
-  return { remainingBudget };
+  return { remainingBudget, unlimited: false };
 }

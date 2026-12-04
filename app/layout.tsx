@@ -124,7 +124,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           ${orbitron.variable}
           ${geist.variable}
           ${openSans.variable}
-          ${orbitron.className}
+          ${openSans.className}
           min-h-screen
           flex flex-col
           overflow-x-hidden

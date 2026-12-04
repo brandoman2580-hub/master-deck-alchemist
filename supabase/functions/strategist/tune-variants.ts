@@ -108,15 +108,15 @@ function variantScore(
   const cutting = to < from;
   const adding = to > from;
 
-  if (sizeBefore > 40 && sizeAfter < sizeBefore && cutting) {
-    // Strong Main-toward-40 pressure on live oversized lists
-    score += 0.35 * (sizeBefore - sizeAfter);
-    if (!opts.isStarter) score += 0.2;
-    if (opts.isExtender && from >= 2) score += 0.1;
+  // Only apply trim pressure if the main deck is meaningfully bloated (>45 cards)
+  if (sizeBefore > 45 && sizeAfter < sizeBefore && cutting) {
+    score += 0.25 * (sizeBefore - sizeAfter);
+    if (!opts.isStarter) score += 0.15;
+    if (opts.isExtender && from >= 2) score += 0.08;
   }
 
-  if (sizeBefore > 40 && adding) {
-    score -= 0.25;
+  if (sizeBefore > 45 && adding) {
+    score -= 0.15;
   }
 
   if (sizeBefore <= 40 && sizeAfter === 40 && cutting) {

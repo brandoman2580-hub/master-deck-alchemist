@@ -32,7 +32,7 @@
     --input: 214.3 31.8% 91.4%;
     --ring: 221.2 83.2% 53.3%;
     --radius: 0.5rem;
-    --font-heading: 'Orbitron', system-ui, sans-serif;
+    --font-heading: var(--font-orbitron), 'Orbitron', system-ui, sans-serif;
     /* Cyberpunk theme variables */
     --cyb-900: #06121a;
     --cyb-800: #0b2633;
@@ -69,12 +69,21 @@
   }
   body {
     @apply bg-background text-foreground overflow-x-hidden;
-    font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    font-family: var(--font-open-sans), system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     background: linear-gradient(180deg,var(--cyb-900) 0%, #071826 60%);
     color: #E8F1F8;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    line-height: 1.4;
+    line-height: 1.5;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-heading);
+    text-wrap: balance;
   }
   html,
   body,

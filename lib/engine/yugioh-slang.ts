@@ -322,7 +322,20 @@ export function stripEngineerMetrics(text: string): string {
   out = out.replace(/starterAccess\s*[≈=~]\s*-?\d+\.?\d*/gi, "");
   out = out.replace(/brickRate\s*[≈=~]\s*-?\d+\.?\d*/gi, "");
   out = out.replace(/Δ(?:starter|brick|survive)\s*=\s*-?\d+\.?\d*/gi, "");
-  out = out.replace(/\bFactsEnvelope\b/gi, "saved-deck facts");
-  out = out.replace(/\bfacts envelope\b/gi, "saved-deck facts");
-  return out.replace(/\s{2,}/g, " ").trim();
+  out = out.replace(/\bFactsEnvelope\b/gi, "deck facts");
+  out = out.replace(/\bfacts envelope\b/gi, "deck facts");
+  out = out.replace(/\bMAIN_OVER_MINIMUM\b/gi, "");
+  out = out.replace(/\bMAIN_OVER_MAXIMUM\b/gi, "");
+  out = out.replace(/\bMAIN_UNDER_MINIMUM\b/gi, "");
+  out = out.replace(/\bLOW_STARTER_DENSITY\b/gi, "");
+  out = out.replace(/\bLOW_INTERACTION\b/gi, "");
+  out = out.replace(/\bNO_DOMINANT_ARCHETYPE\b/gi, "");
+  out = out.replace(/\(\s*evidence:\s*[^)]*\)/gi, "");
+  out = out.replace(/\bevidence:\s*[\w.:,-]+/gi, "");
+  out = out.replace(/\b(?:condition|variant|facts|coverage|collision|coach|card):[\w.:-]+/gi, "");
+  out = out.replace(/\(\s*[%.,;\s]*\)/g, "");
+  return out
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\s+([.,;:!?])/g, "$1")
+    .trim();
 }
