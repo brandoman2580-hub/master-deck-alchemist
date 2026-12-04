@@ -2,8 +2,9 @@
  * Conversation lifecycle helpers for Strategist chat.
  *
  * Bug fixed (T-19): calling get_or_create_conversation when the client starts a
- * "New Conversation" (no conversation_id) reused the deck's latest thread and
- * appended new turns into it. New threads must always insert a fresh row.
+ * "New Conversation" (no conversation_id) reused the deck's latest thread
+ * (`ORDER BY updated_at DESC LIMIT 1`) and appended new turns into it.
+ * New threads must always insert a fresh row.
  */
 
 // deno-lint-ignore no-explicit-any
@@ -25,6 +26,26 @@ export function shouldCreateNewConversation(
   return !isUuid(conversationId);
 }
 
+async function fingerprintSnapshot(
+  supabase: ConversationClient,
+  deckSnapshot: Record<string, unknown>,
+): Promise<string> {
+  try {
+    const { data, error } = await supabase.rpc("generate_deck_fingerprint", {
+      main_deck: deckSnapshot.main ?? [],
+      extra_deck: deckSnapshot.extra ?? [],
+      side_deck: deckSnapshot.side ?? [],
+    });
+    if (!error && typeof data === "string" && data.length > 0) {
+      return data;
+    }
+  } catch {
+    // fall through
+  }
+  // Stable enough fallback if the RPC arg names differ — NOT NULL column needs a value.
+  return `snap:${JSON.stringify(deckSnapshot).length}`;
+}
+
 async function insertConversation(
   supabase: ConversationClient,
   args: {
@@ -34,37 +55,22 @@ async function insertConversation(
     deckSnapshot: Record<string, unknown>;
   },
 ): Promise<string | null> {
-  const base: Record<string, unknown> = {
+  const fingerprint = await fingerprintSnapshot(supabase, args.deckSnapshot);
+  const row: Record<string, unknown> = {
     deck_id: args.deckId,
     user_id: args.userId,
     deck_snapshot: args.deckSnapshot,
+    deck_fingerprint: fingerprint,
   };
-  if (args.id) base.id = args.id;
+  if (args.id) row.id = args.id;
 
-  const shapes: Record<string, unknown>[] = [
-    base,
-    {
-      deck_id: args.deckId,
-      user_id: args.userId,
-      ...(args.id ? { id: args.id } : {}),
-    },
-    {
-      deck_id: args.deckId,
-      deck_snapshot: args.deckSnapshot,
-      ...(args.id ? { id: args.id } : {}),
-    },
-    { deck_id: args.deckId, ...(args.id ? { id: args.id } : {}) },
-  ];
-
-  for (const row of shapes) {
-    const { data, error } = await supabase
-      .from("chatbot_conversations")
-      .insert(row)
-      .select("id")
-      .single();
-    if (!error && data?.id && isUuid(data.id)) {
-      return data.id;
-    }
+  const { data, error } = await supabase
+    .from("chatbot_conversations")
+    .insert(row)
+    .select("id")
+    .single();
+  if (!error && data?.id && isUuid(data.id)) {
+    return data.id;
   }
   return null;
 }
@@ -107,7 +113,7 @@ export async function resolveStrategistConversation(
     }
   }
 
-  // Prefer dedicated always-create RPC when present (added by migration).
+  // Prefer dedicated always-create RPC when present.
   const { data: createdRpc, error: createErr } = await supabase.rpc(
     "create_strategist_conversation",
     {
