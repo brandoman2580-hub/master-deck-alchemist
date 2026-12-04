@@ -76,45 +76,38 @@ const OOB_REDIRECT_HINTS = new Set<RedirectHint>([
 
 /**
  * Server-owned Workshop tab soft-CTA hint.
- * Only when Facts has rows to show; never invents matchup/combo content.
+ * v1 Hardened PR5: combo / matchup soft-directs are stripped — always omit.
  */
-export function resolveWorkshopTabRedirect(args: {
+export function resolveWorkshopTabRedirect(_args: {
   mode?: ResolvedAssistantMode | AssistantMode;
   qaFocus?: QaFocus | null;
   playLineAsk?: boolean;
   matchupCount: number;
   comboLineCount: number;
 }): RedirectHint | undefined {
-  const mode = args.mode ?? "qa";
-  if (mode !== "qa" && mode !== "auto") return undefined;
-
-  if (
-    (args.qaFocus === "meta_matchup" || args.qaFocus === "side_plan") &&
-    args.matchupCount > 0
-  ) {
-    return "workshop_matchups";
-  }
-
-  const playLine =
-    args.qaFocus === "play_line" ||
-    (Boolean(args.playLineAsk) &&
-      (args.qaFocus == null || args.qaFocus === "general"));
-  if (playLine && args.comboLineCount > 0) {
-    return "workshop_combos";
-  }
-
+  void _args;
   return undefined;
 }
 
+/**
+ * Merge server workshop tab hints with existing OOB redirects.
+ * Combo/matchup soft-directs are always dropped (PR5).
+ */
 export function mergeCoachRedirectHint(args: {
   existing?: RedirectHint | null;
   workshopHint?: RedirectHint | null;
 }): RedirectHint | undefined {
-  if (args.workshopHint) return args.workshopHint;
-  if (args.existing && OOB_REDIRECT_HINTS.has(args.existing)) {
-    return args.existing;
+  const candidate = args.workshopHint ??
+    (args.existing && OOB_REDIRECT_HINTS.has(args.existing)
+      ? args.existing
+      : undefined);
+  if (
+    candidate === "workshop_combos" ||
+    candidate === "workshop_matchups"
+  ) {
+    return undefined;
   }
-  return undefined;
+  return candidate;
 }
 
 /**

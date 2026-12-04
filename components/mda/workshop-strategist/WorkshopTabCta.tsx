@@ -3,19 +3,14 @@
 import type { RedirectHint } from "@/lib/engine/assistant-contract";
 import type { WorkshopTab } from "@/components/mda/workshop-deck-chrome";
 
+/**
+ * v1 Hardened PR5: combo / matchup soft-direct CTAs are disabled.
+ * Keep the component so older messages / props do not crash; render nothing.
+ */
 const HINT_TO_TAB: Partial<
   Record<RedirectHint, { tab: WorkshopTab; label: string; aria: string }>
 > = {
-  workshop_matchups: {
-    tab: "matchups",
-    label: "Matchups",
-    aria: "Open Matchups tab",
-  },
-  workshop_combos: {
-    tab: "combos",
-    label: "Combos",
-    aria: "Open Combos tab",
-  },
+  // workshop_matchups / workshop_combos intentionally omitted
 };
 
 export type WorkshopTabCtaProps = {
@@ -25,6 +20,8 @@ export type WorkshopTabCtaProps = {
 
 /**
  * Steel keycap plus “Open tab” caption inside a Strategist reply.
+ * Combo/matchup soft-directs are stripped in PR5 — this always returns null
+ * for those hints.
  */
 export function WorkshopTabCta({
   redirectHint,

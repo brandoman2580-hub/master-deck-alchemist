@@ -218,6 +218,31 @@ describe("groq-guardrails — 5-call budget lock (strategist-test-plan #5)", () 
     expect(groq.callCount).toBe(5); // no 6th Groq call
   });
 
+  it("restores budget after 24h window (resume-later)", () => {
+    const store = createInMemoryGroqGuardrailStore<string>();
+    const userId = "u-window";
+    for (let i = 0; i < GROQ_UNCACHED_CALL_LIMIT; i += 1) {
+      commitUncachedStrategistCall(store, {
+        userId,
+        cacheKey: buildStrategistCacheKey("d", `old-${i}`),
+        response: `o${i}`,
+        nowMs: NOW,
+      });
+    }
+    expect(remainingUncachedBudget(store, userId, NOW + 1000)).toBe(0);
+
+    const later = NOW + GROQ_CACHE_TTL_MS + 1;
+    expect(remainingUncachedBudget(store, userId, later)).toBe(
+      GROQ_UNCACHED_CALL_LIMIT,
+    );
+    const next = evaluateStrategistCall(store, {
+      userId,
+      cacheKey: buildStrategistCacheKey("d", "fresh"),
+      nowMs: later,
+    });
+    expect(next.allowed && !next.cacheHit).toBe(true);
+  });
+
   it("cache hit after lock still returns advice without Groq", () => {
     const store = createInMemoryGroqGuardrailStore<string>();
     const userId = "u-lock";

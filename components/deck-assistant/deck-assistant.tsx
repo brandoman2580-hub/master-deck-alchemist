@@ -28,8 +28,8 @@ interface DeckAssistantProps {
 }
 
 /**
- * Main Deck Assistant Component
- * Integrated with conversation history modal
+ * Strategist panel (Card Library Assistant entry — `deck-assistant`).
+ * Signed-in only; deck profile required. No Deck Tester entry.
  */
 export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
   const [conversationId, setConversationId] = useState<string | undefined>();
@@ -115,7 +115,7 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
                     ? "hover:bg-white/15"
                     : "opacity-50 cursor-not-allowed relative group"
                 }`}
-                aria-label="How to use AI Assistant"
+                aria-label="How to use Strategist"
               >
                 <Info className="h-4 w-4" />
                 {!isAuthenticated && (
@@ -162,10 +162,10 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
           <DialogHeader>
             <DialogTitle className="text-xl font-bold text-white flex items-center gap-2">
               <Info className="h-5 w-5 text-white/80" />
-              How to Use the AI Assistant
+              How to Use Strategist
             </DialogTitle>
             <DialogDescription className="text-white/80 pt-2">
-              Learn how to get the most out of your AI-powered deck building assistant.
+              Get ratio and tech advice grounded in legal replacement candidates for your saved deck.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 text-sm text-white/90 max-h-[60vh] overflow-y-auto pr-2 pt-4">
@@ -174,8 +174,8 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
                 Getting Started
               </h3>
               <p className="leading-relaxed text-white/80">
-                The AI Assistant analyzes your current deck and provides personalized recommendations. 
-                It considers your deck's archetype, playstyle, and composition to give you relevant suggestions.
+                Strategist reads the deck you have open and suggests cuts, adds, and ratio changes
+                from the legal candidate pool. Sign in and keep cards on your deck profile to use it.
               </p>
             </section>
 
@@ -188,7 +188,6 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
                 <li><strong>Power Level:</strong> "What cards can I add to increase my deck's power?"</li>
                 <li><strong>Specific Needs:</strong> "I need more hand traps" or "Help me find better starters"</li>
                 <li><strong>Deck Optimization:</strong> "What should I cut to make room for X?"</li>
-                <li><strong>Matchup Help:</strong> "What cards help against control decks?"</li>
               </ul>
             </section>
 
@@ -197,12 +196,12 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
                 Understanding Responses
               </h3>
               <p className="leading-relaxed text-white/80">
-                The assistant will provide:
+                Strategist returns free-text advice plus structured recommendations when appropriate:
               </p>
               <ul className="list-disc pl-5 space-y-1 text-white/80">
-                <li><strong>Ratio Suggestions:</strong> When you ask about ratios, you'll get specific recommendations like "Effect Veiler: 3 → 2"</li>
-                <li><strong>Card Recommendations:</strong> When you ask for new cards, you'll see a slideshow with reasoning and priority levels</li>
-                <li><strong>Archetype-Aware:</strong> Suggestions consider your deck's archetype (Dragons, Fiends, etc.)</li>
+                <li><strong>Ratio Suggestions:</strong> Specific copy changes like "Effect Veiler: 3 → 2"</li>
+                <li><strong>Card Recommendations:</strong> Adds drawn only from legal replacement candidates</li>
+                <li><strong>Limits:</strong> Five unique analyses, then a resume-later lock (cached repeats stay free)</li>
               </ul>
             </section>
 
@@ -211,7 +210,7 @@ export function DeckAssistant({ currentDeck, deckFormat }: DeckAssistantProps) {
                 Feedback
               </h3>
               <p className="leading-relaxed text-white/80">
-                Use 👍 or 👎 on AI responses to help improve future recommendations. Your feedback helps the AI learn what works best for your deck.
+                Use 👍 or 👎 on Strategist responses to help improve future recommendations.
               </p>
             </section>
           </div>

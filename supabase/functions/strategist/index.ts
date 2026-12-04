@@ -9,15 +9,28 @@ import { resolveGroqModel } from "../_shared/groq-model.ts";
 import { getOrComputeDeckEmbedding } from "./deck-embedder.ts";
 import { analyzeDeck } from "./deck-analyzer.ts";
 import {
+  computeDeckHashFromSections,
   evaluateDeckLegality,
   getOrComputeFactsEnvelope,
-  listComboTemplateArchetypeNames,
-  loadComboTemplatesForArchetypes,
 } from "./get-facts-edge.ts";
 import {
-  collectDeckArchetypes,
-  resolveBridgeArchetypes,
-} from "./bridge-archetypes.ts";
+  assertDeckProfilePresent,
+  buildStrategistCacheKey,
+  GROQ_RESUME_LATER_MESSAGE,
+} from "./groq-guardrails.ts";
+import {
+  defaultNeededRoleMask,
+  fingerprintHand,
+  formatCandidatePoolForPrompt,
+  hardenCoachPayload,
+  mapReplacementCandidateRows,
+  refuseIfEmptyPoolForAdds,
+  type CandidateCard,
+} from "./hardening.ts";
+import {
+  commitUncachedEdgeCall,
+  evaluateEdgeStrategistCall,
+} from "./guardrail-store.ts";
 import {
   classifyIntentHeuristic,
   classifyOutOfBoundsHeuristic,
@@ -197,6 +210,8 @@ Deno.serve(async (req) => {
       conversation_id,
       mode: rawMode,
       format: rawFormat,
+      test_hand,
+      hand_card_ids,
     } = body;
 
     const userQuery = (question ?? user_query ?? "").toString();
@@ -418,6 +433,12 @@ Deno.serve(async (req) => {
         const engineFormat: EngineFormat =
           rawFormat === "TCG" || deckMode === "TCG" ? "TCG" : "MASTER_DUEL";
 
+        const handIds = Array.isArray(hand_card_ids)
+          ? hand_card_ids
+          : Array.isArray(test_hand)
+          ? test_hand
+          : null;
+
         return await handleChatRequest({
           userQuery: userQuery.trim(),
           deckId: actualDeckId,
@@ -427,6 +448,9 @@ Deno.serve(async (req) => {
           conversationId: conversation_id,
           mode: (rawMode as AssistantMode | undefined) ?? "auto",
           format: engineFormat,
+          handCardIds: handIds,
+          authHeader: authHeader || "",
+          supabaseUrl,
           supabase,
           groqApiKey,
           modelName,
@@ -458,6 +482,49 @@ Deno.serve(async (req) => {
   }
 });
 
+async function fetchReplacementCandidatePool(
+  args: {
+    supabaseUrl: string;
+    authHeader: string;
+    deckId: string;
+    neededRoleMask: number;
+  },
+): Promise<CandidateCard[]> {
+  const anonKey =
+    Deno.env.get("SUPABASE_ANON_KEY") ||
+    Deno.env.get("NEXT_PUBLIC_SUPABASE_ANON_KEY");
+  if (!anonKey) {
+    console.warn("[strategist] ANON key missing — candidate pool empty");
+    return [];
+  }
+  const userClient = createClient(args.supabaseUrl, anonKey, {
+    global: { headers: { Authorization: args.authHeader } },
+  });
+  const { data, error } = await userClient.rpc("get_replacement_candidates", {
+    p_deck_id: args.deckId,
+    p_needed_role_mask: args.neededRoleMask,
+    p_avoid_lock_mask: 0,
+    p_limit: 12,
+  });
+  if (error) {
+    console.warn("[strategist] get_replacement_candidates:", error.message);
+    return [];
+  }
+  return mapReplacementCandidateRows(
+    (data ?? []) as Array<{ card_id: number; name: string; role_bitmask: number }>,
+  );
+}
+
+function jsonError(
+  status: number,
+  body: Record<string, unknown>,
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
 async function handleChatRequest(args: {
   userQuery: string;
   deckId: string;
@@ -467,6 +534,9 @@ async function handleChatRequest(args: {
   conversationId: string | undefined;
   mode: AssistantMode;
   format: EngineFormat;
+  handCardIds?: (string | number)[] | null;
+  authHeader: string;
+  supabaseUrl: string;
   supabase: SupabaseClient;
   groqApiKey: string;
   modelName: string;
@@ -480,12 +550,56 @@ async function handleChatRequest(args: {
     conversationId,
     mode,
     format,
+    handCardIds,
+    authHeader,
+    supabaseUrl,
     supabase,
     groqApiKey,
     modelName,
   } = args;
 
   try {
+    const cardCount =
+      deck.mainDeck.reduce((s, c) => s + (c.count ?? 1), 0) +
+      deck.extraDeck.reduce((s, c) => s + (c.count ?? 1), 0) +
+      deck.sideDeck.reduce((s, c) => s + (c.count ?? 1), 0);
+    const deckHash = computeDeckHashFromSections(format, deck);
+    const deckGate = assertDeckProfilePresent({ cardCount, deckHash });
+    if (!deckGate.ok) {
+      return jsonError(400, {
+        error: deckGate.message,
+        code: deckGate.code,
+      });
+    }
+
+    const cacheKey = buildStrategistCacheKey(
+      deckHash,
+      userQuery,
+      fingerprintHand(handCardIds),
+    );
+    const nowMs = Date.now();
+    const guard = await evaluateEdgeStrategistCall<Record<string, unknown>>(
+      supabase,
+      { userId, cacheKey, nowMs },
+    );
+    if (!guard.allowed) {
+      return jsonError(429, {
+        error: guard.message || GROQ_RESUME_LATER_MESSAGE,
+        code: "budget_exhausted",
+        message: guard.message || GROQ_RESUME_LATER_MESSAGE,
+      });
+    }
+    if (guard.cacheHit) {
+      return new Response(JSON.stringify({
+        ...guard.response,
+        cache_hit: true,
+        remaining_budget: guard.remainingBudget,
+      }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const deckSnapshot = {
       main: deck.mainDeck,
       extra: deck.extraDeck,
@@ -647,6 +761,26 @@ async function handleChatRequest(args: {
       allCards.map((c) => ({ id: c.id, name: c.name })),
     );
 
+    // PR5: ground adds in get_replacement_candidates only
+    const candidatePool = await fetchReplacementCandidatePool({
+      supabaseUrl,
+      authHeader,
+      deckId,
+      neededRoleMask: defaultNeededRoleMask(),
+    });
+    const poolGate = refuseIfEmptyPoolForAdds({
+      mode: resolvedMode,
+      poolSize: candidatePool.length,
+    });
+    if (!poolGate.ok) {
+      return jsonError(400, {
+        error: poolGate.message,
+        code: poolGate.code,
+        message: poolGate.message,
+      });
+    }
+    const candidateBlock = formatCandidatePoolForPrompt(candidatePool, 12);
+
     let variantsBlock = "";
     let variants: ReturnType<typeof computeCopyVariants> = [];
     let conditionsBlock = "";
@@ -724,50 +858,10 @@ async function handleChatRequest(args: {
       retrievedBlock = "";
     }
 
+    // PR5: combo templates / soft-direct graphs removed — keep a compact stub only.
     if (resolvedMode === "optimize") {
-      const primary = facts.diagnostics.strategyFit.primaryArchetype;
-      const deckCardsForArchetype = allCards.filter((c) =>
-        [
-          ...deck.mainDeck,
-          ...deck.extraDeck,
-          ...deck.sideDeck,
-        ].some((e) => e.cardId === c.id),
-      );
-      const deckArchetypes = collectDeckArchetypes(
-        deckCardsForArchetype,
-        primary,
-      );
-      const knownTemplateArchetypes = await listComboTemplateArchetypeNames(
-        supabase,
-        format,
-      );
-      const bridges = resolveBridgeArchetypes({
-        question: userQuery,
-        deckArchetypes,
-        knownTemplateArchetypes,
-        max: 4,
-      });
-      const archetypes = [
-        ...new Set([
-          ...(primary ? [primary] : []),
-          ...bridges,
-        ]),
-      ].slice(0, 4);
-      const templates = await loadComboTemplatesForArchetypes(
-        supabase,
-        format,
-        archetypes,
-      );
-      if (templates.length > 0) {
-        const lines = templates.slice(0, 8).map((t) => {
-          const bosses = (t.bosses ?? []).slice(0, 4).join(", ") || "n/a";
-          return `- ${t.archetypeName} | ${t.name} | bosses: ${bosses}`;
-        });
-        combosBlock = `# MULTI_ARCHETYPE_COMBOS\n${lines.join("\n")}`;
-      } else {
-        combosBlock =
-          "# MULTI_ARCHETYPE_COMBOS\nNo curated templates for the requested bridge — do not invent combo scripts.";
-      }
+      combosBlock =
+        "# MULTI_ARCHETYPE_COMBOS\nCurated combo graphs removed — ground bridge advice in REPLACEMENT_CANDIDATES and deck facts only.";
     }
 
     // Grounding tools: verify named entities + retrieved cards before Groq narrates.
@@ -847,14 +941,13 @@ async function handleChatRequest(args: {
         }
         : classifyIntentHeuristic(userQuery));
 
+    // Compact side list only (no matchup soft-direct attachment — PR5).
     let sideDeckBlock = "";
     let matchupBlock = "";
     if (
       resolvedMode === "qa" &&
       (promptIntent.qa_focus === "side_plan" ||
-        promptIntent.qa_focus === "meta_matchup" ||
-        /\b(side\s+deck|side\s+plan|matchup|going\s+first|going\s+second)\b/i
-          .test(userQuery))
+        /\b(side\s+deck|side\s+plan)\b/i.test(userQuery))
     ) {
       const cardMap = new Map(allCards.map((c) => [c.id, c]));
       const sideLines = deck.sideDeck
@@ -868,17 +961,13 @@ async function handleChatRequest(args: {
         sideLines.length > 0
           ? `# SIDE_DECK\n${sideLines.join("\n")}`
           : "# SIDE_DECK\nEmpty — say so if side_plan was asked.";
-      const mu = facts.matchups.slice(0, 8).map(
-        (m) =>
-          `- ${m.opponentArchetype}${m.tier ? ` T${m.tier}` : ""} tagAdvantage=${m.tagAdvantage.toFixed(2)}`,
-      );
-      matchupBlock =
-        mu.length > 0
-          ? `# MATCHUP_ATTACHMENT\n${mu.join("\n")}`
-          : "# MATCHUP_ATTACHMENT\nThin — do not invent live meta tiers.";
     }
 
-    const coach = await generateCoachResponse({
+    const mergedGrounding = [groundingBlock, candidateBlock]
+      .filter(Boolean)
+      .join("\n\n");
+
+    const coachRaw = await generateCoachResponse({
       question: userQuery,
       mode: resolvedMode,
       facts,
@@ -896,29 +985,36 @@ async function handleChatRequest(args: {
       resolvedTargetCardIds,
       sideDeckBlock,
       matchupBlock,
-      groundingBlock,
+      groundingBlock: mergedGrounding,
       comboGraphBlock: combosBlock,
     });
 
-    // Legacy recommendation projection for older UI slideshow (from synergies / optimize)
+    const coach = hardenCoachPayload(coachRaw, candidatePool);
+
+    // Prefer pool-grounded recommendations; fall back to clamped synergies in-pool only.
+    const poolIdSet = new Set(candidatePool.map((c) => c.cardId));
     const legacyRecommendations = (
       coach.recommendations?.length
-        ? coach.recommendations.map((r) => ({
-          cardId: Number(r.cardId) || 0,
-          cardName: r.title,
-          reason: (r.effectLines ?? []).join(". ") || r.roleTag || r.title,
-          priority: "medium" as const,
-          canAdd: true,
-          synergyScore: 0.7,
-        }))
-        : (coach.synergies ?? []).map((s) => ({
-          cardId: Number(s.cardId) || 0,
-          cardName: s.title,
-          reason: s.fitSummary,
-          priority: "medium" as const,
-          canAdd: true,
-          synergyScore: 0.7,
-        }))
+        ? coach.recommendations
+          .filter((r) => poolIdSet.has(String(r.cardId)))
+          .map((r) => ({
+            cardId: Number(r.cardId) || 0,
+            cardName: r.title,
+            reason: (r.effectLines ?? []).join(". ") || r.roleTag || r.title,
+            priority: "medium" as const,
+            canAdd: true,
+            synergyScore: 0.7,
+          }))
+        : (coach.synergies ?? [])
+          .filter((s) => poolIdSet.has(String(s.cardId)))
+          .map((s) => ({
+            cardId: Number(s.cardId) || 0,
+            cardName: s.title,
+            reason: s.fitSummary,
+            priority: "medium" as const,
+            canAdd: true,
+            synergyScore: 0.7,
+          }))
     );
 
     const { data: assistantSeqData } = await supabase.rpc(
@@ -941,28 +1037,41 @@ async function handleChatRequest(args: {
         coach,
         variants_count: variants.length,
         conditions: conditions.map((c) => c.slug),
-        candidates_count: retrieved.length,
-        grounding: Boolean(groundingBlock),
+        candidates_count: candidatePool.length,
+        grounding: Boolean(mergedGrounding),
+        cache_key: cacheKey,
       },
+    });
+
+    const responseBody = {
+      type: "coach" as const,
+      mode: coach.mode,
+      answer: coach.answer,
+      confidence: coach.confidence,
+      limitations: coach.limitations,
+      evidence: coach.evidence,
+      tuning: coach.tuning ?? null,
+      synergies: coach.synergies ?? null,
+      recommendations: coach.recommendations ??
+        (legacyRecommendations.length ? legacyRecommendations : null),
+      redirectHint: coach.redirectHint ?? null,
+      text: coach.answer,
+      conversation_id: actualConversationId,
+      coach,
+      cache_hit: false,
+    };
+
+    const { remainingBudget } = await commitUncachedEdgeCall(supabase, {
+      userId,
+      cacheKey,
+      response: responseBody,
+      nowMs,
     });
 
     return new Response(
       JSON.stringify({
-        type: "coach",
-        mode: coach.mode,
-        answer: coach.answer,
-        confidence: coach.confidence,
-        limitations: coach.limitations,
-        evidence: coach.evidence,
-        tuning: coach.tuning ?? null,
-        synergies: coach.synergies ?? null,
-        recommendations: coach.recommendations ??
-          (legacyRecommendations.length ? legacyRecommendations : null),
-        redirectHint: coach.redirectHint ?? null,
-        // Back-compat fields
-        text: coach.answer,
-        conversation_id: actualConversationId,
-        coach,
+        ...responseBody,
+        remaining_budget: remainingBudget,
       }),
       {
         status: 200,

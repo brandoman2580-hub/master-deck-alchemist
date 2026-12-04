@@ -13,8 +13,8 @@ interface UseDeckAssistantChatOptions {
 }
 
 /**
- * v1 Deck Assistant chat hook — calls Strategist, maps coach replies into the
- * legacy Message[] shape used by the Card Library Assistant panel.
+ * Strategist chat hook for the Card Library Assistant panel (`deck-assistant`).
+ * Maps coach replies into the Message[] shape used by the v1 panel.
  */
 export function useDeckAssistantChat({
   currentDeckId,
@@ -78,7 +78,7 @@ export function useDeckAssistantChat({
 
         if (!deckId || deckId === "temp" || deckId === "") {
           throw new Error(
-            "Please save your deck first before using the assistant.",
+            "Add cards to your deck profile before asking Strategist for advice.",
           );
         }
       }

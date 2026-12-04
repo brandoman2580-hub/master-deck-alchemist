@@ -5,8 +5,9 @@
  * - 5 uncached calls per user → lock with resume-later message
  * - Cache key: (deck_hash + prompt_intent) [+ hand fingerprint]
  * - TTL 24h; cache hits do not consume the 5-call budget
+ * - Uncached call timestamps older than 24h fall off the budget (resume-later)
  *
- * PR 2 ships the pure helpers + Jest stubs. PR 5 wires Edge/UI.
+ * PR 2 shipped pure helpers. PR 5 wires Edge/UI + 24h budget window.
  */
 
 /** Max uncached Groq Strategist calls per user before lock. */
@@ -183,13 +184,31 @@ function getBudget(
 }
 
 /**
- * Remaining uncached call budget for a user (does not expire in PR2 stub —
- * PR5 may add a sliding window; the 5-call cap is what tests lock to).
+ * Prune uncached call timestamps outside the 24h window so users can resume later.
+ */
+export function pruneBudgetWindow(
+  store: InMemoryGroqGuardrailStore,
+  userId: string,
+  nowMs: number,
+): void {
+  const state = getBudget(store, userId);
+  state.uncachedCallAtMs = state.uncachedCallAtMs.filter(
+    (t) => nowMs - t <= GROQ_CACHE_TTL_MS,
+  );
+}
+
+/**
+ * Remaining uncached call budget for a user.
+ * When `nowMs` is provided, timestamps outside the rolling 24h window are pruned.
  */
 export function remainingUncachedBudget(
   store: InMemoryGroqGuardrailStore,
   userId: string,
+  nowMs?: number,
 ): number {
+  if (nowMs != null) {
+    pruneBudgetWindow(store, userId, nowMs);
+  }
   const used = getBudget(store, userId).uncachedCallAtMs.length;
   return Math.max(0, GROQ_UNCACHED_CALL_LIMIT - used);
 }
@@ -251,7 +270,11 @@ export function evaluateStrategistCall<T>(
     nowMs: number;
   },
 ): EvaluateStrategistCallResult<T> {
-  const remaining = remainingUncachedBudget(store, input.userId);
+  const remaining = remainingUncachedBudget(
+    store,
+    input.userId,
+    input.nowMs,
+  );
   const cached = readStrategistCache(store, input.cacheKey, input.nowMs);
   if (cached) {
     return {
@@ -291,8 +314,15 @@ export function commitUncachedStrategistCall<T>(
     nowMs: number;
   },
 ): { remainingBudget: number } {
+  pruneBudgetWindow(store, input.userId, input.nowMs);
   const budget = getBudget(store, input.userId);
   budget.uncachedCallAtMs.push(input.nowMs);
   writeStrategistCache(store, input.cacheKey, input.response, input.nowMs);
-  return { remainingBudget: remainingUncachedBudget(store, input.userId) };
+  return {
+    remainingBudget: remainingUncachedBudget(
+      store,
+      input.userId,
+      input.nowMs,
+    ),
+  };
 }

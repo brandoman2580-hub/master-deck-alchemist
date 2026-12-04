@@ -1,7 +1,6 @@
 /**
- * Production v1 Card Library Assistant client.
- * Routes chat to the Strategist Edge Function (deck-assistant edge removed).
- * Rebrand / UX polish lands in PR 5 — keep this panel callable from v1 UI.
+ * Production v1 Card Library Strategist client (`deck-assistant` entry).
+ * Routes chat to the Strategist Edge Function.
  */
 export {
   getConversationHistory,

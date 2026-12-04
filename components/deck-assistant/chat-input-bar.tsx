@@ -44,10 +44,10 @@ export function ChatInputBar({
                 <InputWithClear
                   placeholder={
                     !isAuthenticated
-                      ? "Please log in to use AI Assistant..."
+                      ? "Please log in to use Strategist..."
                       : isDeckEmpty
                         ? "Add cards to your deck first..."
-                        : "Ask about your deck..."
+                        : "Ask Strategist about your deck..."
                   }
                   value={inputValue}
                   onChange={onInputChange}
