@@ -655,6 +655,10 @@ async function handleChatRequest(args: {
     }
 
     if (guard.cacheHit) {
+      console.info("[strategist] advice cache hit", {
+        queryIntent,
+        cacheKey,
+      });
       const { conversation_id: _cachedConvId, ...cachedPayload } = guard.response;
       const cachedAnswer = String(
         cachedPayload.answer || cachedPayload.text || "",

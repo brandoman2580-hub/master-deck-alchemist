@@ -1003,6 +1003,12 @@ export function alignRecommendationsToAnswer(args: {
   return deduped;
 }
 
+/**
+ * Bump when candidate-pool / grounding semantics change so poisoned 24h
+ * `deck_assistant_cache` rows (e.g. pre-#35 Cryme hand-trap answers) miss.
+ */
+export const STRATEGIST_ADVICE_CACHE_SCHEMA = 2;
+
 export function buildIntentAwareCacheKey(args: {
   deckHash: string;
   userQuery: string;
@@ -1018,7 +1024,7 @@ export function buildIntentAwareCacheKey(args: {
   const hand = args.handFingerprint?.trim()
     ? `|hand:${args.handFingerprint.trim()}`
     : "";
-  return `${args.deckHash}|${args.intent}:${normalizedQuery}${hand}`;
+  return `${args.deckHash}|v${STRATEGIST_ADVICE_CACHE_SCHEMA}:${args.intent}:${normalizedQuery}${hand}`;
 }
 
 /**

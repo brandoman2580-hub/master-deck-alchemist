@@ -918,6 +918,12 @@ export function alignRecommendationsToAnswer(args: {
 }
 
 /**
+ * Bump when candidate-pool / grounding semantics change so poisoned 24h
+ * `deck_assistant_cache` rows (e.g. pre-#35 Cryme hand-trap answers) miss.
+ */
+export const STRATEGIST_ADVICE_CACHE_SCHEMA = 2;
+
+/**
  * Normalized intent-aware cache key so distinct questions never hit stale
  * answers while exact repeats hit cache without consuming budget.
  */
@@ -936,7 +942,7 @@ export function buildIntentAwareCacheKey(args: {
   const hand = args.handFingerprint?.trim()
     ? `|hand:${args.handFingerprint.trim()}`
     : "";
-  return `${args.deckHash}|${args.intent}:${normalizedQuery}${hand}`;
+  return `${args.deckHash}|v${STRATEGIST_ADVICE_CACHE_SCHEMA}:${args.intent}:${normalizedQuery}${hand}`;
 }
 
 /**
