@@ -435,7 +435,8 @@ export function useDeckAssistantChat({
       }
 
       // Mint a fresh conversation id when starting a new thread so the Edge
-      // Function never falls back to get_or_create (which piles onto the latest).
+      // Function creates a new chatbot_conversations row (never reuses latest).
+      // Requires unique_deck_conversation (deck_id, user_id) to be dropped.
       let activeConversationId = isValidUuid(conversationId)
         ? conversationId
         : undefined;
@@ -448,6 +449,8 @@ export function useDeckAssistantChat({
                 const v = c === "x" ? r : (r & 0x3) | 0x8;
                 return v.toString(16);
               });
+        // Bind the mint immediately so a concurrent History/local restore cannot
+        // reattach the previous deck thread before the response lands.
         onConversationChange?.(activeConversationId);
       }
 
