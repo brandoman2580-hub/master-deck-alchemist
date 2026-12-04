@@ -19,6 +19,29 @@ export type LiveDeckStats = {
   trapCount: number;
 };
 
+/** Stable empty stats for SSR / pre-mount workshop paint. */
+export const EMPTY_LIVE_DECK_STATS: LiveDeckStats = {
+  mainCount: 0,
+  extraCount: 0,
+  sideCount: 0,
+  monsterCount: 0,
+  spellCount: 0,
+  trapCount: 0,
+};
+
+/**
+ * Stable empty deck for SSR and first client paint.
+ * Avoids uuid drift between server HTML and hydration.
+ */
+export const SSR_LIVE_DECK_PLACEHOLDER: ClientDeck = {
+  id: "ssr-live-deck-placeholder",
+  name: "New Deck",
+  mainDeck: [],
+  extraDeck: [],
+  sideDeck: [],
+  deckFormat: "Master Duel",
+};
+
 type LiveDeckState = {
   currentDeck: ClientDeck;
   banlist: Record<string, BanStatus>;
@@ -30,6 +53,11 @@ type LiveDeckState = {
   editGeneration: number;
   loading: boolean;
   error: string | null;
+  /**
+   * False until DeckProvider finishes the sessionStorage restore attempt.
+   * Persist must wait so an empty SSR deck cannot wipe a real session.
+   */
+  hasRestoredSession: boolean;
   setCurrentDeck: (
     deck: ClientDeck | ((prev: ClientDeck) => ClientDeck),
   ) => void;
@@ -42,6 +70,7 @@ type LiveDeckState = {
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
   markClean: () => void;
+  markSessionRestored: () => void;
   addCardToDeck: (card: Card, deckType: DeckSection) => void;
   removeCardFromDeck: (deckInstanceId: string, deckType: DeckSection) => void;
   clearDeck: (deckFormat?: DeckFormat) => void;
@@ -85,6 +114,7 @@ export const useLiveDeckStore = create<LiveDeckState>((set, get) => ({
   editGeneration: 0,
   loading: false,
   error: null,
+  hasRestoredSession: false,
 
   setCurrentDeck: (deck) => {
     set((state) => ({
@@ -108,6 +138,8 @@ export const useLiveDeckStore = create<LiveDeckState>((set, get) => ({
   setError: (error) => set({ error }),
 
   markClean: () => set({ isDirty: false }),
+
+  markSessionRestored: () => set({ hasRestoredSession: true }),
 
   addCardToDeck: (card, deckType) => {
     const { banlist } = get();

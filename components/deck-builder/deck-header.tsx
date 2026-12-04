@@ -97,8 +97,12 @@ export function DeckHeader({
     }
   }, [isRenameOpen, currentDeckName, deckFormat]);
 
-  const displayName = deckName.length > 40 ? `${deckName.slice(0, 40)}...` : deckName;
-  const shouldTruncate = deckName.length > 40;
+  const resolvedDeckName = currentDeckName || "";
+  const displayName =
+    resolvedDeckName.length > 40
+      ? `${resolvedDeckName.slice(0, 40)}...`
+      : resolvedDeckName;
+  const shouldTruncate = resolvedDeckName.length > 40;
 
   return (
     <CardHeader className="pb-2 pt-0 space-y-3">

@@ -93,6 +93,7 @@ export function DeckProvider({ children }: { children: ReactNode }) {
   const loading = useLiveDeckStore((s) => s.loading);
   const error = useLiveDeckStore((s) => s.error);
   const isDirty = useLiveDeckStore((s) => s.isDirty);
+  const hasRestoredSession = useLiveDeckStore((s) => s.hasRestoredSession);
 
   const saveTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveInFlightRef = useRef(false);
@@ -110,31 +111,38 @@ export function DeckProvider({ children }: { children: ReactNode }) {
   const didHydrateSessionRef = useRef(false);
 
   // Restore last workshop deck after refresh (skip empty "New Deck" drafts).
+  // Always mark restored so persist cannot clear sessionStorage with the SSR empty deck.
   useEffect(() => {
     if (didHydrateSessionRef.current) return;
     didHydrateSessionRef.current = true;
-    const session = readLiveDeckSession();
-    if (!session) return;
-    const current = useLiveDeckStore.getState().currentDeck;
-    if (!isBrandNewEmptyDeck(current)) return;
-    useLiveDeckStore.getState().hydrateDeck(session.currentDeck, {
-      isDirty: session.isDirty,
-    });
-    knownPersistedIdsRef.current.add(session.currentDeck.id);
-    lastInvalidatedMetaRef.current = {
-      id: session.currentDeck.id,
-      name: session.currentDeck.name,
-      deckFormat: session.currentDeck.deckFormat,
-    };
+    try {
+      const session = readLiveDeckSession();
+      if (!session) return;
+      const current = useLiveDeckStore.getState().currentDeck;
+      if (!isBrandNewEmptyDeck(current)) return;
+      useLiveDeckStore.getState().hydrateDeck(session.currentDeck, {
+        isDirty: session.isDirty,
+      });
+      knownPersistedIdsRef.current.add(session.currentDeck.id);
+      lastInvalidatedMetaRef.current = {
+        id: session.currentDeck.id,
+        name: session.currentDeck.name,
+        deckFormat: session.currentDeck.deckFormat,
+      };
+    } finally {
+      useLiveDeckStore.getState().markSessionRestored();
+    }
   }, []);
 
   // Persist live deck for refresh restore (debounced).
+  // Wait until session restore has run — otherwise empty SSR state wipes a real session.
   useEffect(() => {
+    if (!hasRestoredSession) return;
     const timer = setTimeout(() => {
       writeLiveDeckSession(currentDeck, isDirty);
     }, 300);
     return () => clearTimeout(timer);
-  }, [currentDeck, isDirty]);
+  }, [currentDeck, isDirty, hasRestoredSession]);
 
   // Banlist follows live deck format (SSoT).
   useEffect(() => {
