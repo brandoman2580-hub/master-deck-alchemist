@@ -1,7 +1,6 @@
 "use server";
 
 import { createClient as createServiceClient } from "@supabase/supabase-js";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { headers } from "next/headers";
@@ -209,6 +208,7 @@ async function createHelpPorts(): Promise<HelpPorts> {
       if (error) throw new Error(error.message);
     },
     async readLogo() {
+      const { readFile } = await import("node:fs/promises");
       const svgPath = path.join(process.cwd(), "public", "images", "MDA_Logo_One.svg");
       try {
         const bytes = new Uint8Array(await readFile(svgPath));
