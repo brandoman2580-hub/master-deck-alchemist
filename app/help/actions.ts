@@ -4,7 +4,6 @@ import { createClient as createServiceClient } from "@supabase/supabase-js";
 import path from "node:path";
 import process from "node:process";
 import { headers } from "next/headers";
-import { Resend } from "resend";
 import { createClient } from "@/utils/supabase/server";
 import {
   HELP_GITHUB_REPO,
@@ -186,6 +185,9 @@ async function createHelpPorts(): Promise<HelpPorts> {
       if (!apiKey || !from) {
         throw new Error("Help email env is not configured (RESEND_API_KEY, HELP_FROM).");
       }
+      // Dynamic import: static `resend` pulls postal-mime (needs TextEncoder) into
+      // any Jest graph that loads HelpDialog via menus/navbar.
+      const { Resend } = await import("resend");
       const resend = new Resend(apiKey);
       const attachments: Array<{
         filename: string;
