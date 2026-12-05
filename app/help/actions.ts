@@ -4,6 +4,7 @@ import { createClient as createServiceClient } from "@supabase/supabase-js";
 import path from "node:path";
 import process from "node:process";
 import { headers } from "next/headers";
+import { Resend } from "resend";
 import { createClient } from "@/utils/supabase/server";
 import {
   HELP_GITHUB_REPO,
@@ -20,9 +21,17 @@ const LOGO_CID = "mda-logo";
 
 /**
  * Single Help Option B submit — GitHub Issue + branded Resend email.
- * Env (server only): HELP_GITHUB_TOKEN, RESEND_API_KEY, HELP_FROM,
- * optional HELP_TO (defaults to barmenta.dev@gmail.com),
- * SUPABASE_SERVICE_ROLE_KEY for private screenshot storage.
+ * Resend pattern: https://resend.com/docs/send-with-nextjs
+ *
+ * Env (server only):
+ * - HELP_GITHUB_TOKEN
+ * - RESEND_API_KEY
+ * - HELP_FROM — must be a Resend-verified domain address, e.g.
+ *   `Master Deck Alchemist <noreply@masterdeckalchemist.com>`
+ *   (cannot be @gmail.com)
+ * - optional HELP_TO — inbox that receives mail (Gmail OK), defaults to
+ *   barmenta.dev@gmail.com; also used as replyTo
+ * - SUPABASE_SERVICE_ROLE_KEY for private screenshot storage
  */
 export async function submitHelpFeedback(
   _prev: HelpFormState,
@@ -170,13 +179,14 @@ async function createHelpPorts(): Promise<HelpPorts> {
     },
     async sendEmail({ subject, html, text, screenshot, logoBytes, logoContentType }) {
       const apiKey = process.env.RESEND_API_KEY;
+      // from MUST use a Resend-verified domain (not free Gmail).
       const from = process.env.HELP_FROM ?? process.env.FEEDBACK_FROM;
+      // to / replyTo MAY be Gmail — Resend only restricts the From domain.
       const to = process.env.HELP_TO ?? process.env.FEEDBACK_TO ?? HELP_SUPPORT_EMAIL;
       if (!apiKey || !from) {
         throw new Error("Help email env is not configured (RESEND_API_KEY, HELP_FROM).");
       }
-      const resendModule = await import("resend");
-      const resend = new resendModule.Resend(apiKey);
+      const resend = new Resend(apiKey);
       const attachments: Array<{
         filename: string;
         content: Buffer;
@@ -200,6 +210,7 @@ async function createHelpPorts(): Promise<HelpPorts> {
       const { error } = await resend.emails.send({
         from,
         to: [to],
+        replyTo: to,
         subject,
         html,
         text,
