@@ -136,6 +136,21 @@ export async function submitHelpReport(
     issueUrl = issue.url;
   } catch (error) {
     console.error("Help GitHub issue failed.", error);
+    const detail = error instanceof Error ? error.message : "";
+    if (detail.includes("HELP_GITHUB_TOKEN is not configured")) {
+      return {
+        success: false,
+        error:
+          "Help is not configured on this deployment (missing HELP_GITHUB_TOKEN). Set it for Preview, then redeploy.",
+      };
+    }
+    if (/\b401\b|\b403\b/.test(detail)) {
+      return {
+        success: false,
+        error:
+          "GitHub rejected the Help token (401/403). Use a fine-grained PAT with Issues Read/Write on this repo, set HELP_GITHUB_TOKEN for Preview, and redeploy.",
+      };
+    }
     return {
       success: false,
       error: "Could not create the GitHub issue. Try again later.",

@@ -25,6 +25,20 @@ const nextConfig = {
       },
     ],
   },
+  // Preview branch aliases (…-git-….vercel.app) often differ from the
+  // deployment host in x-forwarded-host. Without this, Next aborts Server
+  // Actions before our code runs → opaque RSC digest (not a soft Help error).
+  experimental: {
+    serverActions: {
+      allowedOrigins: [
+        "**.vercel.app",
+        "masterdeckalchemist.com",
+        "**.masterdeckalchemist.com",
+      ],
+      // Screenshots ≤2MB + multipart overhead.
+      bodySizeLimit: "3mb",
+    },
+  },
   turbopack: {
     rules: {
       "*.svg": {
