@@ -7,8 +7,6 @@ import { headers } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
 import {
   HELP_GITHUB_REPO,
-  HELP_INITIAL_STATE,
-  HELP_RATE_LIMIT,
   HELP_SCREENSHOT_BUCKET,
   HELP_SUPPORT_EMAIL,
   type HelpFormState,
@@ -31,26 +29,28 @@ const LOGO_CID = "mda-logo";
  * - optional HELP_TO — inbox that receives mail (Gmail OK), defaults to
  *   barmenta.dev@gmail.com; also used as replyTo
  * - SUPABASE_SERVICE_ROLE_KEY for private screenshot storage
+ *
+ * Note: this file may only export async functions (`"use server"` rule).
+ * Import HELP_INITIAL_STATE from `@/lib/help/option-b`, not from here.
  */
 export async function submitHelpFeedback(
   _prev: HelpFormState,
   formData: FormData,
 ): Promise<HelpFormState> {
-  if (!formData) return _prev;
-
+  // Entire body must be catchable — uncaught throws become opaque RSC digests.
   try {
-    await assertSameOrigin();
-  } catch {
-    return { success: false, error: "Invalid request origin." };
-  }
+    if (!formData) return _prev;
 
-  const file = formData.get("screenshot");
-  const screenshot =
-    file instanceof File && file.size > 0
-      ? new Uint8Array(await file.arrayBuffer())
-      : null;
+    if (!(await isTrustedOrigin())) {
+      return { success: false, error: "Invalid request origin." };
+    }
 
-  try {
+    const file = formData.get("screenshot");
+    let screenshot: Uint8Array | null = null;
+    if (file instanceof File && file.size > 0) {
+      screenshot = new Uint8Array(await file.arrayBuffer());
+    }
+
     return await submitHelpReport(
       {
         category: String(formData.get("category") ?? ""),
@@ -68,23 +68,47 @@ export async function submitHelpFeedback(
     );
   } catch (error) {
     console.error("Help submit failed.", error);
+    const detail = error instanceof Error ? error.message : "";
+    if (detail.includes("HELP_GITHUB_TOKEN is not configured")) {
+      return {
+        success: false,
+        error:
+          "Help is not configured on this deployment (missing HELP_GITHUB_TOKEN). Set it for Preview, then redeploy.",
+      };
+    }
     return { success: false, error: "Feedback could not be sent. Try again." };
   }
 }
 
-async function assertSameOrigin(): Promise<void> {
+/**
+ * Soft same-origin check (returns false instead of throwing).
+ * Next.js also enforces Origin vs x-forwarded-host before the action runs;
+ * see experimental.serverActions.allowedOrigins in next.config.mjs.
+ */
+async function isTrustedOrigin(): Promise<boolean> {
   const h = await headers();
   const origin = h.get("origin");
-  if (!origin) return;
-  const host = h.get("x-forwarded-host") ?? h.get("host");
-  if (!host) return;
+  if (!origin) return true;
+  const hostRaw = h.get("x-forwarded-host") ?? h.get("host");
+  if (!hostRaw) return true;
+
   let originHost: string;
   try {
-    originHost = new URL(origin).host;
+    originHost = new URL(origin).host.toLowerCase();
   } catch {
-    throw new Error("bad origin");
+    return false;
   }
-  if (originHost !== host) throw new Error("origin mismatch");
+
+  // x-forwarded-host can be a comma-separated list; compare against each.
+  const hosts = hostRaw.split(",").map((part) => part.trim().toLowerCase());
+  if (hosts.some((host) => host === originHost)) return true;
+
+  // Same registrable Vercel preview family (branch alias vs deployment URL).
+  if (originHost.endsWith(".vercel.app") && hosts.some((host) => host.endsWith(".vercel.app"))) {
+    return true;
+  }
+
+  return false;
 }
 
 async function createHelpPorts(): Promise<HelpPorts> {
@@ -269,5 +293,3 @@ function parseOptionalCount(value: FormDataEntryValue | null): number | null {
   if (!Number.isFinite(n)) return null;
   return Math.max(0, Math.floor(n));
 }
-
-export { HELP_INITIAL_STATE, HELP_RATE_LIMIT };
