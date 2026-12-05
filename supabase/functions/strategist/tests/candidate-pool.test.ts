@@ -6,8 +6,10 @@ import {
 } from "../candidate-pool.ts";
 import {
   buildDeckManifest,
+  buildIntentAwareCacheKey,
   classifyQueryIntent,
   filterCandidatePool,
+  STRATEGIST_ADVICE_CACHE_SCHEMA,
 } from "../grounding.ts";
 
 interface CardRow {
@@ -394,6 +396,29 @@ Deno.test("hand_traps chip prompt classifies to hand_traps intent", () => {
     "hand_traps",
   );
 });
+
+Deno.test(
+  "hand_traps chip cache key includes schema version so pre-#35 Cryme answers miss",
+  () => {
+    const key = buildIntentAwareCacheKey({
+      deckHash: "8d034e25",
+      intent: "hand_traps",
+      userQuery:
+        "Which hand traps should I consider adding from legal candidates?",
+    });
+    assertEquals(STRATEGIST_ADVICE_CACHE_SCHEMA >= 2, true);
+    assertEquals(
+      key,
+      `8d034e25|v${STRATEGIST_ADVICE_CACHE_SCHEMA}:hand_traps:which hand traps should i consider adding from legal candidates`,
+    );
+    // Legacy pre-version cache key must miss.
+    assertEquals(
+      key ===
+        "8d034e25|hand_traps:which hand traps should i consider adding from legal candidates",
+      false,
+    );
+  },
+);
 
 Deno.test(
   "T-13 hand-traps chip: poisoned RPC HAND_TRAP bits never admit Tearlaments Cryme; curated staples still fill the pool",

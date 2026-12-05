@@ -302,6 +302,19 @@ describe("PR5b Strategist grounding", () => {
     expect(k1).not.toBe(k2);
   });
 
+  it("versions advice cache keys so pre-#35 hand-trap Cryme answers miss", () => {
+    const key = buildIntentAwareCacheKey({
+      deckHash: "8d034e25",
+      intent: "hand_traps",
+      userQuery:
+        "Which hand traps should I consider adding from legal candidates?",
+    });
+    expect(key).toContain("v2:hand_traps:");
+    expect(key).not.toBe(
+      "8d034e25|hand_traps:which hand traps should i consider adding from legal candidates",
+    );
+  });
+
   it("locks on the 6th uncached call and does not consume budget on cache hits", () => {
     const store = createInMemoryGroqGuardrailStore<{ answer: string }>();
     const userId = "user-1";
