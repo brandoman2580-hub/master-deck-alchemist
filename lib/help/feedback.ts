@@ -1,16 +1,4 @@
-/** Phase 2c help hub: copy, field rules, and route redaction. */
-
-export const FEEDBACK_RATE_LIMIT = 5;
-export const FEEDBACK_MESSAGE_MAX = 2000;
-export const SCREENSHOT_MAX_BYTES = 2 * 1024 * 1024;
-
-export const FEEDBACK_CATEGORIES = [
-  { value: "bug", label: "Bug" },
-  { value: "suggestion", label: "Suggestion" },
-  { value: "other", label: "Something else" },
-] as const;
-
-export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number]["value"];
+/** Help hub FAQ copy (Option B — no DB feedback). */
 
 export const HELP_ANSWERS = [
   {
@@ -41,99 +29,6 @@ export const HELP_ANSWERS = [
   {
     id: "report",
     title: "How to send a report",
-    body: "Open Help from the avatar menu and choose Report. Pick Bug, Suggestion, or Something else, then describe what happened. A screenshot is optional.",
+    body: "Open Help from the avatar menu and choose Report. Pick Bug Report, Card Data / Bitmask, or Feature Feedback, then open a pre-filled GitHub issue or email. Copy Diagnostics is available for webmail.",
   },
 ] as const;
-
-export type FeedbackField = "category" | "message" | "screenshot";
-
-export type FeedbackFieldErrors = Partial<Record<FeedbackField, string>>;
-
-export type FeedbackFormState = {
-  success: boolean;
-  ticketId?: string;
-  error?: string;
-  fieldErrors?: FeedbackFieldErrors;
-};
-
-export const FEEDBACK_INITIAL_STATE: FeedbackFormState = { success: false };
-
-const SHA256_HEX = /^[0-9a-f]{64}$/;
-
-/**
- * Drop query strings and share tokens so a report cannot carry a secret link.
- */
-export function redactRoute(pathname: string): string {
-  const path = pathname.split("?")[0]?.split("#")[0] ?? "";
-  return path.replace(/\/share\/[^/]+/g, "/share/[token]").slice(0, 200);
-}
-
-export function isSha256Hex(value: string): boolean {
-  return SHA256_HEX.test(value);
-}
-
-export function normalizeDeckFormat(value: string): "TCG" | "Master Duel" | null {
-  if (value === "TCG" || value === "Master Duel") return value;
-  return null;
-}
-
-/**
- * Closed-ended category first, then the message. Screenshot rules are separate.
- * Returns null when the text fields are acceptable.
- */
-export function validateFeedbackFields(input: {
-  category: string;
-  message: string;
-}): FeedbackFieldErrors | null {
-  const fieldErrors: FeedbackFieldErrors = {};
-  if (
-    input.category !== "bug" &&
-    input.category !== "suggestion" &&
-    input.category !== "other"
-  ) {
-    fieldErrors.category = "Select a category.";
-  }
-  const message = input.message.trim();
-  if (!message) {
-    fieldErrors.message = "Describe what happened.";
-  } else if (message.length > FEEDBACK_MESSAGE_MAX) {
-    fieldErrors.message = "The message must be 2,000 characters or fewer.";
-  }
-  return Object.keys(fieldErrors).length > 0 ? fieldErrors : null;
-}
-
-export function screenshotErrorMessage(
-  kind: "empty" | "type" | "too-big" | "upload",
-): string {
-  if (kind === "empty") return "The selected file is empty.";
-  if (kind === "too-big") return "The selected file must be smaller than 2 MB.";
-  if (kind === "upload") return "The selected file could not be uploaded – try again.";
-  return "The selected file must be a PNG, JPEG, or WebP.";
-}
-
-export async function hashDeckId(id: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", utf8Bytes(id));
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-function utf8Bytes(value: string): Uint8Array {
-  const bytes: number[] = [];
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 0x80) bytes.push(code);
-    else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-    else if (code < 0x10000) {
-      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-    } else {
-      bytes.push(
-        0xf0 | (code >> 18),
-        0x80 | ((code >> 12) & 0x3f),
-        0x80 | ((code >> 6) & 0x3f),
-        0x80 | (code & 0x3f),
-      );
-    }
-  }
-  return Uint8Array.from(bytes);
-}

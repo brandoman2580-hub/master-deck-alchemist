@@ -9,7 +9,8 @@ const meta = {
     open: true,
     onOpenChange: () => undefined,
     pathname: "/workshop",
-    deckId: "deck-1",
+    deckName: "Blue-Eyes",
+    deckCardCount: 41,
     deckFormat: "Master Duel",
   },
   parameters: {
