@@ -17,11 +17,16 @@ jest.mock("next/navigation", () => ({
 }));
 
 jest.mock("@/context/deck-context", () => ({
-  useDeck: () => ({ currentDeck: { id: "deck-1", deckFormat: "Master Duel" } }),
-}));
-
-jest.mock("@/app/help/actions", () => ({
-  sendFeedback: jest.fn(),
+  useDeck: () => ({
+    currentDeck: {
+      id: "deck-1",
+      name: "Test",
+      deckFormat: "Master Duel",
+      mainDeck: [],
+      extraDeck: [],
+      sideDeck: [],
+    },
+  }),
 }));
 
 jest.mock("@/utils/supabase/client", () => ({

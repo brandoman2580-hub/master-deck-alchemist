@@ -1,4 +1,4 @@
-import { SCREENSHOT_MAX_BYTES, screenshotErrorMessage } from "@/lib/help/feedback";
+import { SCREENSHOT_MAX_BYTES, screenshotErrorMessage } from "@/lib/help/option-b";
 
 export class ScreenshotReject extends Error {
   readonly messageText: string;

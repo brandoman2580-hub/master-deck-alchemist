@@ -11,19 +11,20 @@ import {
   EditorialTabsTrigger,
   editorialButtonClass,
 } from "@/app/deck-archives/editorial-ui";
-import { sendFeedback } from "@/app/help/actions";
+import { submitHelpFeedback } from "@/app/help/actions";
 import { useDeck } from "@/context/deck-context";
+import { readLastClientError } from "@/lib/diagnostics";
+import { HELP_ANSWERS } from "@/lib/help/feedback";
 import {
-  FEEDBACK_CATEGORIES,
-  FEEDBACK_INITIAL_STATE,
-  FEEDBACK_MESSAGE_MAX,
-  HELP_ANSWERS,
+  HELP_CATEGORIES,
+  HELP_INITIAL_STATE,
+  HELP_MESSAGE_MAX,
   SCREENSHOT_MAX_BYTES,
-  hashDeckId,
-  redactRoute,
   screenshotErrorMessage,
-  validateFeedbackFields,
-} from "@/lib/help/feedback";
+  validateHelpReportFields,
+  type HelpCategoryValue,
+  type HelpFormState,
+} from "@/lib/help/option-b";
 import { cn } from "@/lib/utils";
 
 const ACCEPTED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
@@ -33,24 +34,23 @@ const fieldClass =
 
 /**
  * Help hub opened from the avatar menu.
- * Answers and the report form are separate segments so a bug report
- * is not buried under the FAQ.
+ * Option B: one Submit Feedback → server creates GitHub Issue + branded email.
  */
 export function HelpDialog({
   open,
   onOpenChange,
   pathname,
-  deckId = null,
+  deckName = null,
+  deckCardCount = null,
   deckFormat = null,
   returnFocusRef,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** When set, the dialog does not read the live deck. Stories pass this. */
   pathname?: string;
-  deckId?: string | null;
+  deckName?: string | null;
+  deckCardCount?: number | null;
   deckFormat?: string | null;
-  /** Avatar trigger. The menu item that opens Help unmounts, so focus returns here. */
   returnFocusRef?: RefObject<HTMLElement | null>;
 }): ReactNode {
   return (
@@ -82,7 +82,12 @@ export function HelpDialog({
             </DialogPrimitive.Close>
           </div>
           {pathname !== undefined ? (
-            <HelpDialogBody pathname={pathname} deckId={deckId} deckFormat={deckFormat} />
+            <HelpDialogBody
+              pathname={pathname}
+              deckName={deckName}
+              deckCardCount={deckCardCount}
+              deckFormat={deckFormat}
+            />
           ) : (
             <ConnectedHelpDialogBody />
           )}
@@ -95,10 +100,15 @@ export function HelpDialog({
 function ConnectedHelpDialogBody(): ReactNode {
   const pathname = usePathname() ?? "";
   const { currentDeck } = useDeck();
+  const cardCount =
+    (currentDeck?.mainDeck?.length ?? 0) +
+    (currentDeck?.extraDeck?.length ?? 0) +
+    (currentDeck?.sideDeck?.length ?? 0);
   return (
     <HelpDialogBody
       pathname={pathname}
-      deckId={currentDeck?.id ?? null}
+      deckName={currentDeck?.name ?? null}
+      deckCardCount={currentDeck?.id ? cardCount : null}
       deckFormat={currentDeck?.deckFormat ?? null}
     />
   );
@@ -106,11 +116,13 @@ function ConnectedHelpDialogBody(): ReactNode {
 
 function HelpDialogBody({
   pathname,
-  deckId,
+  deckName,
+  deckCardCount,
   deckFormat,
 }: {
   pathname: string;
-  deckId: string | null;
+  deckName: string | null;
+  deckCardCount: number | null;
   deckFormat: string | null;
 }): ReactNode {
   return (
@@ -127,7 +139,12 @@ function HelpDialogBody({
         forceMount
         className="min-h-0 flex-1 overflow-y-auto px-6 py-4 data-[state=inactive]:hidden"
       >
-        <HelpReportForm pathname={pathname} deckId={deckId} deckFormat={deckFormat} />
+        <HelpReportForm
+          pathname={pathname}
+          deckName={deckName}
+          deckCardCount={deckCardCount}
+          deckFormat={deckFormat}
+        />
       </EditorialTabsContent>
     </EditorialTabs>
   );
@@ -150,96 +167,92 @@ function HelpAnswers(): ReactNode {
 
 function HelpReportForm({
   pathname,
-  deckId,
+  deckName,
+  deckCardCount,
   deckFormat,
 }: {
   pathname: string;
-  deckId: string | null;
+  deckName: string | null;
+  deckCardCount: number | null;
   deckFormat: string | null;
 }): ReactNode {
   const summaryRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [state, setState] = useState(FEEDBACK_INITIAL_STATE);
-  const [pending, setPending] = useState(false);
+  const [category, setCategory] = useState<HelpCategoryValue | "">("");
   const [message, setMessage] = useState("");
-  const [includeDiagnostics, setIncludeDiagnostics] = useState(true);
-  const [deckHash, setDeckHash] = useState("");
+  const [state, setState] = useState<HelpFormState>(HELP_INITIAL_STATE);
+  const [pending, setPending] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
-  const remaining = FEEDBACK_MESSAGE_MAX - message.length;
+  const remaining = HELP_MESSAGE_MAX - message.length;
   const problems = problemList(state, fileError);
 
   useEffect(() => {
-    const id = deckId;
-    if (!id) {
-      setDeckHash("");
-      return;
-    }
-    let cancelled = false;
-    void hashDeckId(id).then((hash) => {
-      if (!cancelled) setDeckHash(hash);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [deckId]);
+    if (problems.length > 0) summaryRef.current?.focus();
+  }, [problems.length, state.error, state.fieldErrors?.category, state.fieldErrors?.message]);
 
-  const serverProblemKey = [
-    state.error,
-    state.fieldErrors?.category,
-    state.fieldErrors?.message,
-    state.fieldErrors?.screenshot,
-  ]
-    .filter(Boolean)
-    .join("|");
-
-  useEffect(() => {
-    if (serverProblemKey) summaryRef.current?.focus();
-  }, [serverProblemKey]);
-
-  async function submitReport(event: FormEvent<HTMLFormElement>) {
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const fieldErrors = validateFeedbackFields({
-      category: String(formData.get("category") ?? ""),
-      message: String(formData.get("message") ?? ""),
-    });
+    const fieldErrors = validateHelpReportFields({ category, message });
     if (fieldErrors || fileError) {
       setState({ success: false, fieldErrors: fieldErrors ?? undefined });
       return;
     }
     setPending(true);
     try {
-      const result = await sendFeedback(state, formData);
+      const formData = new FormData(event.currentTarget);
+      formData.set("category", category);
+      formData.set("message", message);
+      formData.set("pathname", pathname);
+      formData.set("deckTitle", deckName ?? "");
+      formData.set("deckCardCount", deckCardCount == null ? "" : String(deckCardCount));
+      formData.set("deckFormat", deckFormat ?? "");
+      formData.set("lastClientError", readLastClientError() ?? "");
+      formData.set(
+        "viewport",
+        typeof window !== "undefined" ? `${window.innerWidth}x${window.innerHeight}` : "",
+      );
+      formData.set(
+        "userAgent",
+        typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 300) : "",
+      );
+      const result = await submitHelpFeedback(HELP_INITIAL_STATE, formData);
       setState(result);
     } catch {
-      setState({ success: false, error: "The report could not be sent. Try again." });
+      setState({ success: false, error: "Feedback could not be sent. Try again." });
     } finally {
       setPending(false);
     }
   }
 
-  if (state.success && state.ticketId) {
+  if (state.success) {
     return (
       <div role="status" className="flex flex-col gap-3">
         <p className="font-orbitron text-[13px] font-semibold uppercase tracking-wider text-white">
-          Report received
+          Feedback sent
         </p>
         <p className="text-[15px] leading-6 text-[#e2e8f0]">
-          Reference {state.ticketId}
+          Thanks — a GitHub issue was opened and the team was notified by email.
         </p>
+        {state.issueUrl ? (
+          <a
+            href={state.issueUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[15px] text-[#bfe5f3] underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#bfe5f3]"
+          >
+            View the issue
+          </a>
+        ) : null}
+        {state.error ? (
+          <p className="text-[15px] leading-6 text-[#f0c4c4]">{state.error}</p>
+        ) : null}
       </div>
     );
   }
 
   return (
-    <form
-      className="flex flex-col gap-5"
-      noValidate
-      onSubmit={(event) => {
-        void submitReport(event);
-      }}
-    >
+    <form className="flex flex-col gap-5" noValidate onSubmit={(event) => void onSubmit(event)}>
       {problems.length > 0 ? (
         <div
           ref={summaryRef}
@@ -253,7 +266,10 @@ function HelpReportForm({
           <ul className="mt-2 list-disc pl-5 text-[15px] leading-6 text-[#f0c4c4]">
             {problems.map((problem) => (
               <li key={problem.href}>
-                <a className="underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#bfe5f3]" href={problem.href}>
+                <a
+                  className="underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#bfe5f3]"
+                  href={problem.href}
+                >
                   {problem.label}
                 </a>
               </li>
@@ -267,19 +283,21 @@ function HelpReportForm({
           Category
         </legend>
         <div className="flex flex-col gap-2">
-          {FEEDBACK_CATEGORIES.map((category) => (
+          {HELP_CATEGORIES.map((entry) => (
             <label
-              key={category.value}
+              key={entry.value}
               className="flex min-h-11 cursor-pointer items-center gap-3 border border-[#28303b] px-3 text-[15px] text-[#e2e8f0] has-[:focus-visible]:border-[#bfe5f3]"
             >
               <input
                 type="radio"
                 name="category"
-                value={category.value}
+                value={entry.value}
+                checked={category === entry.value}
+                onChange={() => setCategory(entry.value)}
                 required
                 className="h-4 w-4 accent-[#bfe5f3]"
               />
-              {category.label}
+              {entry.label}
             </label>
           ))}
         </div>
@@ -291,14 +309,17 @@ function HelpReportForm({
       </fieldset>
 
       <div className="flex flex-col gap-2">
-        <label htmlFor="help-message" className="font-orbitron text-[12px] font-semibold uppercase tracking-wider text-[#e2e8f0]">
+        <label
+          htmlFor="help-message"
+          className="font-orbitron text-[12px] font-semibold uppercase tracking-wider text-[#e2e8f0]"
+        >
           What happened
         </label>
         <textarea
           id="help-message"
           name="message"
           required
-          maxLength={FEEDBACK_MESSAGE_MAX}
+          maxLength={HELP_MESSAGE_MAX}
           value={message}
           onChange={(event) => setMessage(event.target.value)}
           aria-invalid={state.fieldErrors?.message ? true : undefined}
@@ -314,11 +335,14 @@ function HelpReportForm({
       </div>
 
       <div className="flex flex-col gap-2">
-        <label htmlFor="help-screenshot" className="font-orbitron text-[12px] font-semibold uppercase tracking-wider text-[#e2e8f0]">
+        <label
+          htmlFor="help-screenshot"
+          className="font-orbitron text-[12px] font-semibold uppercase tracking-wider text-[#e2e8f0]"
+        >
           Screenshot, optional
         </label>
         <p id="help-screenshot-hint" className="text-[15px] leading-6 text-[#e2e8f0]">
-          PNG, JPEG, or WebP. Smaller than 2 MB.
+          PNG, JPEG, or WebP. Smaller than 2 MB. Helps tell the story of the bug.
         </p>
         <input
           ref={fileRef}
@@ -328,7 +352,10 @@ function HelpReportForm({
           accept="image/png,image/jpeg,image/webp"
           aria-describedby="help-screenshot-hint"
           aria-invalid={fileError || state.fieldErrors?.screenshot ? true : undefined}
-          className={cn(fieldClass, "py-2 file:mr-3 file:border-0 file:bg-transparent file:font-orbitron file:text-[12px] file:font-semibold file:uppercase file:tracking-wider file:text-[#e2e8f0]")}
+          className={cn(
+            fieldClass,
+            "py-2 file:mr-3 file:border-0 file:bg-transparent file:font-orbitron file:text-[12px] file:font-semibold file:uppercase file:tracking-wider file:text-[#e2e8f0]",
+          )}
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (!file) {
@@ -366,44 +393,28 @@ function HelpReportForm({
         ) : null}
       </div>
 
-      <label className="flex min-h-11 cursor-pointer items-start gap-3 border border-[#28303b] px-3 py-2 text-[15px] leading-6 text-[#e2e8f0] has-[:focus-visible]:border-[#bfe5f3]">
-        <input
-          type="checkbox"
-          name="includeDiagnostics"
-          checked={includeDiagnostics}
-          onChange={(event) => setIncludeDiagnostics(event.target.checked)}
-          className="mt-1 h-4 w-4 accent-[#bfe5f3]"
-        />
-        <span>
-          Include diagnostics
-          <span className="mt-1 block text-[15px] leading-6 text-[#8a96a6]">
-            Route, build, format, and a hash of the deck id. The deck id itself is not sent.
-          </span>
-        </span>
-      </label>
-      {includeDiagnostics ? (
-        <>
-          <input type="hidden" name="route" value={redactRoute(pathname)} />
-          <input type="hidden" name="deckFormat" value={deckFormat ?? ""} />
-          <input type="hidden" name="deckIdHash" value={deckHash} />
-        </>
-      ) : null}
-
       <button type="submit" className={editorialButtonClass} disabled={pending}>
-        {pending ? "Sending" : "Send report"}
+        {pending ? "Sending" : "Submit Feedback"}
       </button>
+      <p className="text-[12px] uppercase tracking-wider text-[#8a96a6]">
+        Creates a GitHub issue and emails the team. Diagnostics are attached automatically.
+      </p>
     </form>
   );
 }
 
 function problemList(
-  state: { error?: string; fieldErrors?: { category?: string; message?: string; screenshot?: string } },
+  state: HelpFormState,
   fileError: string | null,
 ): { href: string; label: string }[] {
   const problems: { href: string; label: string }[] = [];
   if (state.error) problems.push({ href: "#help-message", label: state.error });
-  if (state.fieldErrors?.category) problems.push({ href: "#help-category", label: state.fieldErrors.category });
-  if (state.fieldErrors?.message) problems.push({ href: "#help-message", label: state.fieldErrors.message });
+  if (state.fieldErrors?.category) {
+    problems.push({ href: "#help-category", label: state.fieldErrors.category });
+  }
+  if (state.fieldErrors?.message) {
+    problems.push({ href: "#help-message", label: state.fieldErrors.message });
+  }
   const screenshot = fileError ?? state.fieldErrors?.screenshot;
   if (screenshot) problems.push({ href: "#help-screenshot", label: screenshot });
   return problems;
