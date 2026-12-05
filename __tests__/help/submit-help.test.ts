@@ -111,4 +111,30 @@ describe("submitHelpReport", () => {
     expect(result.issueUrl).toContain("/issues/99");
     expect(result.error).toMatch(/email/i);
   });
+
+  it("surfaces a clear error when HELP_GITHUB_TOKEN is missing", async () => {
+    const result = await submitHelpReport(
+      draft(),
+      ports({
+        createGitHubIssue: async () => {
+          throw new Error("HELP_GITHUB_TOKEN is not configured.");
+        },
+      }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/HELP_GITHUB_TOKEN/i);
+  });
+
+  it("surfaces a clear error when GitHub rejects the token", async () => {
+    const result = await submitHelpReport(
+      draft(),
+      ports({
+        createGitHubIssue: async () => {
+          throw new Error("GitHub issue create failed: 401 Bad credentials");
+        },
+      }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/401\/403|token/i);
+  });
 });

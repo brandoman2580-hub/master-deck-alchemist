@@ -136,24 +136,38 @@ async function createHelpPorts(): Promise<HelpPorts> {
       }
     },
     async createGitHubIssue({ title, body, labels }) {
-      const token = process.env.HELP_GITHUB_TOKEN;
+      const token = process.env.HELP_GITHUB_TOKEN?.trim();
       if (!token) {
         throw new Error("HELP_GITHUB_TOKEN is not configured.");
       }
-      const res = await fetch(
-        `https://api.github.com/repos/${HELP_GITHUB_REPO}/issues`,
-        {
+      const headers = {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "master-deck-alchemist-help",
+        "Content-Type": "application/json",
+      } as const;
+
+      async function postIssue(includeLabels: boolean): Promise<Response> {
+        return fetch(`https://api.github.com/repos/${HELP_GITHUB_REPO}/issues`, {
           method: "POST",
-          headers: {
-            Accept: "application/vnd.github+json",
-            Authorization: `Bearer ${token}`,
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "master-deck-alchemist-help",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ title, body, labels }),
-        },
-      );
+          headers,
+          body: JSON.stringify(
+            includeLabels ? { title, body, labels } : { title, body },
+          ),
+        });
+      }
+
+      // Custom labels (needs-triage, card-data, feedback) may not exist yet.
+      // GitHub returns 422 for unknown labels — retry without labels so Help
+      // still opens an issue. Category remains in the title/body.
+      let res = await postIssue(labels.length > 0);
+      if (!res.ok && res.status === 422 && labels.length > 0) {
+        console.warn(
+          "Help GitHub labels rejected; retrying issue create without labels.",
+        );
+        res = await postIssue(false);
+      }
       if (!res.ok) {
         const text = await res.text();
         throw new Error(`GitHub issue create failed: ${res.status} ${text}`);
@@ -177,13 +191,22 @@ async function createHelpPorts(): Promise<HelpPorts> {
       return { signedUrl: data?.signedUrl ?? null };
     },
     async sendEmail({ subject, html, text, screenshot, logoBytes, logoContentType }) {
-      const apiKey = process.env.RESEND_API_KEY;
+      const apiKey = process.env.RESEND_API_KEY?.trim();
       // from MUST use a Resend-verified domain (not free Gmail).
-      const from = process.env.HELP_FROM ?? process.env.FEEDBACK_FROM;
+      const from = (process.env.HELP_FROM ?? process.env.FEEDBACK_FROM ?? "").trim();
       // to / replyTo MAY be Gmail — Resend only restricts the From domain.
-      const to = process.env.HELP_TO ?? process.env.FEEDBACK_TO ?? HELP_SUPPORT_EMAIL;
+      const to = (
+        process.env.HELP_TO ??
+        process.env.FEEDBACK_TO ??
+        HELP_SUPPORT_EMAIL
+      ).trim();
       if (!apiKey || !from) {
         throw new Error("Help email env is not configured (RESEND_API_KEY, HELP_FROM).");
+      }
+      if (/@gmail\.com\s*>?$/i.test(from) || /@gmail\.com$/i.test(from)) {
+        throw new Error(
+          "HELP_FROM must use the verified domain (e.g. noreply@masterdeckalchemist.com), not Gmail.",
+        );
       }
       // Dynamic import: static `resend` pulls postal-mime (needs TextEncoder) into
       // any Jest graph that loads HelpDialog via menus/navbar.
