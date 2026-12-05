@@ -1,4 +1,4 @@
-/** Help hub FAQ copy (Option B — no DB feedback). */
+/** Help hub FAQ copy (Option B — single secure submit). */
 
 export const HELP_ANSWERS = [
   {
@@ -28,7 +28,7 @@ export const HELP_ANSWERS = [
   },
   {
     id: "report",
-    title: "How to send a report",
-    body: "Open Help from the avatar menu and choose Report. Pick Bug Report, Card Data / Bitmask, or Feature Feedback, then open a pre-filled GitHub issue or email. Copy Diagnostics is available for webmail.",
+    title: "How to send feedback",
+    body: "Open Help from the avatar menu and choose Report. Pick Bug, Card Data Issue, or App Feedback, describe what happened, optionally attach a screenshot, then Submit Feedback.",
   },
 ] as const;

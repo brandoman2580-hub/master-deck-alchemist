@@ -1,0 +1,237 @@
+"use server";
+
+import { createClient as createServiceClient } from "@supabase/supabase-js";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import process from "node:process";
+import { headers } from "next/headers";
+import { createClient } from "@/utils/supabase/server";
+import {
+  HELP_GITHUB_REPO,
+  HELP_INITIAL_STATE,
+  HELP_RATE_LIMIT,
+  HELP_SCREENSHOT_BUCKET,
+  HELP_SUPPORT_EMAIL,
+  type HelpFormState,
+} from "@/lib/help/option-b";
+import { submitHelpReport, type HelpPorts } from "@/lib/help/submit-help";
+
+const SIGNED_URL_SECONDS = 60 * 60 * 24 * 7;
+const LOGO_CID = "mda-logo";
+
+/**
+ * Single Help Option B submit — GitHub Issue + branded Resend email.
+ * Env (server only): HELP_GITHUB_TOKEN, RESEND_API_KEY, HELP_FROM,
+ * optional HELP_TO (defaults to barmenta.dev@gmail.com),
+ * SUPABASE_SERVICE_ROLE_KEY for private screenshot storage.
+ */
+export async function submitHelpFeedback(
+  _prev: HelpFormState,
+  formData: FormData,
+): Promise<HelpFormState> {
+  if (!formData) return _prev;
+
+  try {
+    await assertSameOrigin();
+  } catch {
+    return { success: false, error: "Invalid request origin." };
+  }
+
+  const file = formData.get("screenshot");
+  const screenshot =
+    file instanceof File && file.size > 0
+      ? new Uint8Array(await file.arrayBuffer())
+      : null;
+
+  try {
+    return await submitHelpReport(
+      {
+        category: String(formData.get("category") ?? ""),
+        message: String(formData.get("message") ?? ""),
+        pathname: String(formData.get("pathname") ?? ""),
+        deckTitle: emptyToNull(String(formData.get("deckTitle") ?? "")),
+        deckCardCount: parseOptionalCount(formData.get("deckCardCount")),
+        deckFormat: emptyToNull(String(formData.get("deckFormat") ?? "")),
+        lastClientError: emptyToNull(String(formData.get("lastClientError") ?? "")),
+        viewport: emptyToNull(String(formData.get("viewport") ?? "")),
+        userAgent: emptyToNull(String(formData.get("userAgent") ?? "")),
+        screenshot,
+      },
+      await createHelpPorts(),
+    );
+  } catch (error) {
+    console.error("Help submit failed.", error);
+    return { success: false, error: "Feedback could not be sent. Try again." };
+  }
+}
+
+async function assertSameOrigin(): Promise<void> {
+  const h = await headers();
+  const origin = h.get("origin");
+  if (!origin) return;
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  if (!host) return;
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    throw new Error("bad origin");
+  }
+  if (originHost !== host) throw new Error("origin mismatch");
+}
+
+async function createHelpPorts(): Promise<HelpPorts> {
+  const supabase = await createClient();
+  const serviceUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const service =
+    serviceUrl && serviceKey
+      ? createServiceClient(serviceUrl, serviceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        })
+      : null;
+
+  return {
+    screenshotStorageReady: service !== null,
+    async getUser() {
+      const { data, error } = await supabase.auth.getUser();
+      if (error || !data.user) return null;
+      return { id: data.user.id, email: data.user.email ?? null };
+    },
+    async countRecent(userId) {
+      const token = process.env.HELP_GITHUB_TOKEN;
+      if (!token) return 0;
+      try {
+        const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+        const q = encodeURIComponent(
+          `repo:${HELP_GITHUB_REPO} is:issue created:>=${since.slice(0, 10)}`,
+        );
+        const res = await fetch(
+          `https://api.github.com/search/issues?q=${q}&per_page=50`,
+          {
+            headers: {
+              Accept: "application/vnd.github+json",
+              Authorization: `Bearer ${token}`,
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "master-deck-alchemist-help",
+            },
+            cache: "no-store",
+          },
+        );
+        if (!res.ok) return 0;
+        const json = (await res.json()) as {
+          items?: Array<{ body?: string | null }>;
+        };
+        const marker = `<!-- mda-user:${userId} -->`;
+        return (json.items ?? []).filter((item) => item.body?.includes(marker)).length;
+      } catch {
+        return 0;
+      }
+    },
+    async createGitHubIssue({ title, body, labels }) {
+      const token = process.env.HELP_GITHUB_TOKEN;
+      if (!token) {
+        throw new Error("HELP_GITHUB_TOKEN is not configured.");
+      }
+      const res = await fetch(
+        `https://api.github.com/repos/${HELP_GITHUB_REPO}/issues`,
+        {
+          method: "POST",
+          headers: {
+            Accept: "application/vnd.github+json",
+            Authorization: `Bearer ${token}`,
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "master-deck-alchemist-help",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ title, body, labels }),
+        },
+      );
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`GitHub issue create failed: ${res.status} ${text}`);
+      }
+      const json = (await res.json()) as { html_url: string; number: number };
+      return { url: json.html_url, number: json.number };
+    },
+    async uploadScreenshot(objectPath, file) {
+      if (!service) throw new Error("Screenshot storage is not configured.");
+      const { error } = await service.storage
+        .from(HELP_SCREENSHOT_BUCKET)
+        .upload(objectPath, file.bytes, {
+          contentType: file.contentType,
+          upsert: false,
+        });
+      if (error) throw new Error(error.message);
+      const { data, error: signError } = await service.storage
+        .from(HELP_SCREENSHOT_BUCKET)
+        .createSignedUrl(objectPath, SIGNED_URL_SECONDS);
+      if (signError) return { signedUrl: null };
+      return { signedUrl: data?.signedUrl ?? null };
+    },
+    async sendEmail({ subject, html, text, screenshot, logoBytes, logoContentType }) {
+      const apiKey = process.env.RESEND_API_KEY;
+      const from = process.env.HELP_FROM ?? process.env.FEEDBACK_FROM;
+      const to = process.env.HELP_TO ?? process.env.FEEDBACK_TO ?? HELP_SUPPORT_EMAIL;
+      if (!apiKey || !from) {
+        throw new Error("Help email env is not configured (RESEND_API_KEY, HELP_FROM).");
+      }
+      const resendModule = await import("resend");
+      const resend = new resendModule.Resend(apiKey);
+      const attachments: Array<{
+        filename: string;
+        content: Buffer;
+        contentType?: string;
+        contentId?: string;
+      }> = [
+        {
+          filename: logoContentType.includes("svg") ? "mda-logo.svg" : "mda-logo.png",
+          content: Buffer.from(logoBytes),
+          contentType: logoContentType,
+          contentId: LOGO_CID,
+        },
+      ];
+      if (screenshot) {
+        attachments.push({
+          filename: `screenshot.${screenshot.extension}`,
+          content: Buffer.from(screenshot.bytes),
+          contentType: screenshot.contentType,
+        });
+      }
+      const { error } = await resend.emails.send({
+        from,
+        to: [to],
+        subject,
+        html,
+        text,
+        attachments,
+      });
+      if (error) throw new Error(error.message);
+    },
+    async readLogo() {
+      const svgPath = path.join(process.cwd(), "public", "images", "MDA_Logo_One.svg");
+      try {
+        const bytes = new Uint8Array(await readFile(svgPath));
+        return { bytes, contentType: "image/svg+xml" };
+      } catch {
+        const iconPath = path.join(process.cwd(), "public", "icon.svg");
+        const bytes = new Uint8Array(await readFile(iconPath));
+        return { bytes, contentType: "image/svg+xml" };
+      }
+    },
+  };
+}
+
+function emptyToNull(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, 500) : null;
+}
+
+function parseOptionalCount(value: FormDataEntryValue | null): number | null {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(0, Math.floor(n));
+}
+
+export { HELP_INITIAL_STATE, HELP_RATE_LIMIT };

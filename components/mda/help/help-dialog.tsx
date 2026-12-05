@@ -11,29 +11,30 @@ import {
   EditorialTabsTrigger,
   editorialButtonClass,
 } from "@/app/deck-archives/editorial-ui";
+import { submitHelpFeedback } from "@/app/help/actions";
 import { useDeck } from "@/context/deck-context";
-import { collectDiagnostics, type DiagnosticContext } from "@/lib/diagnostics";
+import { readLastClientError } from "@/lib/diagnostics";
 import { HELP_ANSWERS } from "@/lib/help/feedback";
 import {
   HELP_CATEGORIES,
+  HELP_INITIAL_STATE,
   HELP_MESSAGE_MAX,
-  HELP_SUPPORT_EMAIL,
-  buildDiagnosticsCopyText,
-  buildGitHubIssueUrl,
-  buildMailtoUrl,
-  isHelpCategory,
+  SCREENSHOT_MAX_BYTES,
+  screenshotErrorMessage,
   validateHelpReportFields,
   type HelpCategoryValue,
-  type HelpFieldErrors,
+  type HelpFormState,
 } from "@/lib/help/option-b";
 import { cn } from "@/lib/utils";
+
+const ACCEPTED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 const fieldClass =
   "min-h-11 w-full border border-[#28303b] bg-[#0c0e12] px-3 text-[15px] leading-6 text-[#e2e8f0] placeholder:text-[#8a96a6] focus:border-[#bfe5f3] focus:outline-none focus-visible:border-[#bfe5f3]";
 
 /**
  * Help hub opened from the avatar menu.
- * Option B: GitHub Issues + mailto + Copy Diagnostics (zero Supabase storage).
+ * Option B: one Submit Feedback → server creates GitHub Issue + branded email.
  */
 export function HelpDialog({
   open,
@@ -46,12 +47,10 @@ export function HelpDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** When set, the dialog does not read the live deck. Stories pass this. */
   pathname?: string;
   deckName?: string | null;
   deckCardCount?: number | null;
   deckFormat?: string | null;
-  /** Avatar trigger. The menu item that opens Help unmounts, so focus returns here. */
   returnFocusRef?: RefObject<HTMLElement | null>;
 }): ReactNode {
   return (
@@ -178,77 +177,82 @@ function HelpReportForm({
   deckFormat: string | null;
 }): ReactNode {
   const summaryRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [category, setCategory] = useState<HelpCategoryValue | "">("");
   const [message, setMessage] = useState("");
-  const [includeDiagnostics, setIncludeDiagnostics] = useState(true);
-  const [fieldErrors, setFieldErrors] = useState<HelpFieldErrors | undefined>();
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const [state, setState] = useState<HelpFormState>(HELP_INITIAL_STATE);
+  const [pending, setPending] = useState(false);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const remaining = HELP_MESSAGE_MAX - message.length;
-  const problems = problemList(fieldErrors);
+  const problems = problemList(state, fileError);
 
   useEffect(() => {
     if (problems.length > 0) summaryRef.current?.focus();
-  }, [problems.length, fieldErrors?.category, fieldErrors?.message]);
+  }, [problems.length, state.error, state.fieldErrors?.category, state.fieldErrors?.message]);
 
-  function diagnosticsSnapshot(): DiagnosticContext {
-    return collectDiagnostics({
-      pathname,
-      deckTitle: deckName,
-      deckCardCount,
-      deckFormat,
-    });
-  }
-
-  function validatedDraft() {
-    const errors = validateHelpReportFields({ category, message });
-    if (errors) {
-      setFieldErrors(errors);
-      return null;
-    }
-    if (!isHelpCategory(category)) {
-      setFieldErrors({ category: "Select a category." });
-      return null;
-    }
-    setFieldErrors(undefined);
-    return {
-      category,
-      message,
-      includeDiagnostics,
-      diagnostics: diagnosticsSnapshot(),
-    };
-  }
-
-  function openGitHub(event: FormEvent) {
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const draft = validatedDraft();
-    if (!draft) return;
-    const url = buildGitHubIssueUrl(draft);
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
-
-  function openMailto(event: FormEvent) {
-    event.preventDefault();
-    const draft = validatedDraft();
-    if (!draft) return;
-    window.location.href = buildMailtoUrl(draft);
-  }
-
-  async function copyDiagnostics() {
-    const text = buildDiagnosticsCopyText(
-      isHelpCategory(category) ? category : null,
-      message,
-      diagnosticsSnapshot(),
-    );
+    const fieldErrors = validateHelpReportFields({ category, message });
+    if (fieldErrors || fileError) {
+      setState({ success: false, fieldErrors: fieldErrors ?? undefined });
+      return;
+    }
+    setPending(true);
     try {
-      await navigator.clipboard.writeText(text);
-      setCopyStatus("copied");
+      const formData = new FormData(event.currentTarget);
+      formData.set("category", category);
+      formData.set("message", message);
+      formData.set("pathname", pathname);
+      formData.set("deckTitle", deckName ?? "");
+      formData.set("deckCardCount", deckCardCount == null ? "" : String(deckCardCount));
+      formData.set("deckFormat", deckFormat ?? "");
+      formData.set("lastClientError", readLastClientError() ?? "");
+      formData.set(
+        "viewport",
+        typeof window !== "undefined" ? `${window.innerWidth}x${window.innerHeight}` : "",
+      );
+      formData.set(
+        "userAgent",
+        typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 300) : "",
+      );
+      const result = await submitHelpFeedback(HELP_INITIAL_STATE, formData);
+      setState(result);
     } catch {
-      setCopyStatus("failed");
+      setState({ success: false, error: "Feedback could not be sent. Try again." });
+    } finally {
+      setPending(false);
     }
+  }
+
+  if (state.success) {
+    return (
+      <div role="status" className="flex flex-col gap-3">
+        <p className="font-orbitron text-[13px] font-semibold uppercase tracking-wider text-white">
+          Feedback sent
+        </p>
+        <p className="text-[15px] leading-6 text-[#e2e8f0]">
+          Thanks — a GitHub issue was opened and the team was notified by email.
+        </p>
+        {state.issueUrl ? (
+          <a
+            href={state.issueUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[15px] text-[#bfe5f3] underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#bfe5f3]"
+          >
+            View the issue
+          </a>
+        ) : null}
+        {state.error ? (
+          <p className="text-[15px] leading-6 text-[#f0c4c4]">{state.error}</p>
+        ) : null}
+      </div>
+    );
   }
 
   return (
-    <form className="flex flex-col gap-5" noValidate onSubmit={openGitHub}>
+    <form className="flex flex-col gap-5" noValidate onSubmit={(event) => void onSubmit(event)}>
       {problems.length > 0 ? (
         <div
           ref={summaryRef}
@@ -297,9 +301,9 @@ function HelpReportForm({
             </label>
           ))}
         </div>
-        {fieldErrors?.category ? (
+        {state.fieldErrors?.category ? (
           <p id="help-category-error" className="text-[15px] leading-6 text-[#f0c4c4]">
-            {fieldErrors.category}
+            {state.fieldErrors.category}
           </p>
         ) : null}
       </fieldset>
@@ -318,78 +322,100 @@ function HelpReportForm({
           maxLength={HELP_MESSAGE_MAX}
           value={message}
           onChange={(event) => setMessage(event.target.value)}
-          aria-invalid={fieldErrors?.message ? true : undefined}
+          aria-invalid={state.fieldErrors?.message ? true : undefined}
           aria-describedby="help-message-hint"
           className={cn(fieldClass, "min-h-32 py-2")}
         />
         <p id="help-message-hint" className="text-[12px] uppercase tracking-wider text-[#8a96a6]">
           {remaining} characters left
         </p>
-        {fieldErrors?.message ? (
-          <p className="text-[15px] leading-6 text-[#f0c4c4]">{fieldErrors.message}</p>
+        {state.fieldErrors?.message ? (
+          <p className="text-[15px] leading-6 text-[#f0c4c4]">{state.fieldErrors.message}</p>
         ) : null}
       </div>
 
-      <label className="flex min-h-11 cursor-pointer items-start gap-3 border border-[#28303b] px-3 py-2 text-[15px] leading-6 text-[#e2e8f0] has-[:focus-visible]:border-[#bfe5f3]">
-        <input
-          type="checkbox"
-          name="includeDiagnostics"
-          checked={includeDiagnostics}
-          onChange={(event) => setIncludeDiagnostics(event.target.checked)}
-          className="mt-1 h-4 w-4 accent-[#bfe5f3]"
-        />
-        <span>
-          Include diagnostics
-          <span className="mt-1 block text-[15px] leading-6 text-[#8a96a6]">
-            Route, app version, deck title/count, viewport, and last client error if one was
-            captured. No deck contents are sent.
-          </span>
-        </span>
-      </label>
-
-      <div className="flex flex-col gap-3">
-        <button type="submit" className={editorialButtonClass}>
-          Open GitHub Issue
-        </button>
-        <button
-          type="button"
-          className={editorialButtonClass}
-          onClick={(event) => openMailto(event)}
+      <div className="flex flex-col gap-2">
+        <label
+          htmlFor="help-screenshot"
+          className="font-orbitron text-[12px] font-semibold uppercase tracking-wider text-[#e2e8f0]"
         >
-          Send via Email
-        </button>
-        <button
-          type="button"
-          className="min-h-11 border border-[#28303b] bg-transparent px-4 font-orbitron text-[12px] font-semibold uppercase tracking-wider text-[#e2e8f0] hover:bg-[#e2e8f0] hover:text-[#14181f] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#bfe5f3]"
-          onClick={() => {
-            void copyDiagnostics();
-          }}
-        >
-          Copy Diagnostics
-        </button>
-        {copyStatus === "copied" ? (
-          <p role="status" className="text-[15px] leading-6 text-[#bfe5f3]">
-            Diagnostics copied. Paste into GitHub or email if the link was truncated.
-          </p>
-        ) : null}
-        {copyStatus === "failed" ? (
-          <p role="alert" className="text-[15px] leading-6 text-[#f0c4c4]">
-            Could not copy diagnostics. Select the text manually or use Open GitHub Issue.
-          </p>
-        ) : null}
-        <p className="text-[12px] uppercase tracking-wider text-[#8a96a6]">
-          Email goes to {HELP_SUPPORT_EMAIL}. Nothing is stored in the app database.
+          Screenshot, optional
+        </label>
+        <p id="help-screenshot-hint" className="text-[15px] leading-6 text-[#e2e8f0]">
+          PNG, JPEG, or WebP. Smaller than 2 MB. Helps tell the story of the bug.
         </p>
+        <input
+          ref={fileRef}
+          id="help-screenshot"
+          name="screenshot"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          aria-describedby="help-screenshot-hint"
+          aria-invalid={fileError || state.fieldErrors?.screenshot ? true : undefined}
+          className={cn(
+            fieldClass,
+            "py-2 file:mr-3 file:border-0 file:bg-transparent file:font-orbitron file:text-[12px] file:font-semibold file:uppercase file:tracking-wider file:text-[#e2e8f0]",
+          )}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (!file) {
+              setFileName(null);
+              setFileError(null);
+              return;
+            }
+            if (file.size === 0) setFileError(screenshotErrorMessage("empty"));
+            else if (file.size > SCREENSHOT_MAX_BYTES) setFileError(screenshotErrorMessage("too-big"));
+            else if (!ACCEPTED_TYPES.has(file.type)) setFileError(screenshotErrorMessage("type"));
+            else setFileError(null);
+            setFileName(file.name);
+          }}
+        />
+        {fileName ? (
+          <div className="flex min-h-11 items-center justify-between gap-3 border border-[#28303b] px-3">
+            <p className="truncate text-[15px] text-[#e2e8f0]">{fileName}</p>
+            <button
+              type="button"
+              className="min-h-11 shrink-0 text-[12px] font-semibold uppercase tracking-wider text-[#e2e8f0] underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#bfe5f3]"
+              onClick={() => {
+                if (fileRef.current) fileRef.current.value = "";
+                setFileName(null);
+                setFileError(null);
+              }}
+            >
+              Remove
+            </button>
+          </div>
+        ) : null}
+        {fileError || state.fieldErrors?.screenshot ? (
+          <p className="text-[15px] leading-6 text-[#f0c4c4]">
+            {fileError ?? state.fieldErrors?.screenshot}
+          </p>
+        ) : null}
       </div>
+
+      <button type="submit" className={editorialButtonClass} disabled={pending}>
+        {pending ? "Sending" : "Submit Feedback"}
+      </button>
+      <p className="text-[12px] uppercase tracking-wider text-[#8a96a6]">
+        Creates a GitHub issue and emails the team. Diagnostics are attached automatically.
+      </p>
     </form>
   );
 }
 
 function problemList(
-  fieldErrors: HelpFieldErrors | undefined,
+  state: HelpFormState,
+  fileError: string | null,
 ): { href: string; label: string }[] {
   const problems: { href: string; label: string }[] = [];
-  if (fieldErrors?.category) problems.push({ href: "#help-category", label: fieldErrors.category });
-  if (fieldErrors?.message) problems.push({ href: "#help-message", label: fieldErrors.message });
+  if (state.error) problems.push({ href: "#help-message", label: state.error });
+  if (state.fieldErrors?.category) {
+    problems.push({ href: "#help-category", label: state.fieldErrors.category });
+  }
+  if (state.fieldErrors?.message) {
+    problems.push({ href: "#help-message", label: state.fieldErrors.message });
+  }
+  const screenshot = fileError ?? state.fieldErrors?.screenshot;
+  if (screenshot) problems.push({ href: "#help-screenshot", label: screenshot });
   return problems;
 }
