@@ -23,6 +23,12 @@ const nextConfig = {
         port: "",
         pathname: "/cards_small/**",
       },
+      {
+        protocol: "https",
+        hostname: "mda-card-images-prod.s3.us-east-1.amazonaws.com",
+        port: "",
+        pathname: "/cards/**",
+      },
     ],
   },
   // Preview branch aliases (…-git-….vercel.app) often differ from the

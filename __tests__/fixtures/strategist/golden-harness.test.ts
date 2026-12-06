@@ -1,6 +1,6 @@
 /**
- * Golden fixture harness (PR5).
- * Draft fixtures only — Brandin signs off replacements in PR7.
+ * Golden fixture harness (PR5 / PR7).
+ * Loads draft-*.json fixtures; Brandin-approved rows use status: "approved".
  */
 
 import fs from "node:fs";

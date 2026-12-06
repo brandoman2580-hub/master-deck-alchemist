@@ -5,16 +5,50 @@ import { motion, AnimatePresence, useMotionValue, useTransform, PanInfo } from "
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { CardImage, hasDisplayableCardImage } from "@/components/ui/card-image";
+import {
+  CardImage,
+  hasDisplayableCardImage,
+  type CardImageSource,
+} from "@/components/ui/card-image";
 import { useCardStore } from "@/store/cardStore";
 import { useDeck } from "@/context/deck-context";
 import { useModeStore } from "@/store/modeStore";
 import { CardPreview } from "@/components/ui/card-preview";
 import { getAllowedCopies } from "@/lib/helpers";
 import { getMasterDuelBanlist, getTCGBanlist } from "@/lib/api";
+import { buildCardImageUrl } from "@/lib/card/image-url";
 import type { Recommendation } from "./chat-interface";
 import type { Card } from "@/types/card";
 import type { DeckSection, BanStatus } from "@/types/types";
+
+function normalizeNameKey(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[''`]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Art fallback when the catalog row is missing — still keyed by passcode. */
+function syntheticCardArt(
+  cardId: number,
+  cardName: string,
+): CardImageSource {
+  const url = buildCardImageUrl(cardId, "small");
+  return {
+    id: cardId,
+    name: cardName,
+    card_images: [
+      {
+        id: cardId,
+        image_url: buildCardImageUrl(cardId, "full"),
+        image_url_small: url,
+      },
+    ],
+  };
+}
 
 const swipeConfidenceThreshold = 10000;
 const swipePower = (offset: number, velocity: number) => {
@@ -61,10 +95,29 @@ export function CardSlideshow({ recommendations, onAddCard }: CardSlideshowProps
   const rotate = useTransform(x, [-200, 200], [-15, 15]);
   const opacity = useTransform(x, [-200, -50, 0, 50, 200], [0.3, 0.8, 1, 0.8, 0.3]);
 
-  // Find the card object from cardList
+  // Resolve catalog card by numeric id (coerce string ids from JSON) then name
+  const cardId = Number(currentRec.cardId);
   const card = useMemo(() => {
-    return cardList.find((c) => c.id === currentRec.cardId);
-  }, [cardList, currentRec.cardId]);
+    if (Number.isFinite(cardId) && cardId > 0) {
+      const byId = cardList.find((c) => c.id === cardId);
+      if (byId) return byId;
+    }
+    const needle = normalizeNameKey(currentRec.cardName || "");
+    if (!needle) return undefined;
+    return cardList.find((c) => normalizeNameKey(c.name) === needle);
+  }, [cardList, cardId, currentRec.cardName]);
+
+  const imageCard: CardImageSource | undefined = useMemo(() => {
+    if (card && hasDisplayableCardImage(card)) return card;
+    if (Number.isFinite(cardId) && cardId > 0) {
+      const synthetic = syntheticCardArt(
+        cardId,
+        currentRec.cardName || `Card ${cardId}`,
+      );
+      if (hasDisplayableCardImage(synthetic)) return synthetic;
+    }
+    return card;
+  }, [card, cardId, currentRec.cardName]);
 
   // Recalculate canAdd based on actual deck state
   const canAddCard = useMemo(() => {
@@ -232,19 +285,31 @@ export function CardSlideshow({ recommendations, onAddCard }: CardSlideshowProps
               <ChevronLeft className="h-4 w-4" />
             </Button>
 
-            {/* Card Image */}
-            {card && hasDisplayableCardImage(card) ? (
-              <CardPreview card={card}>
-                <div className="relative w-full h-full cursor-pointer">
+            {/* Card Image — prefer catalog art; fall back to passcode URL */}
+            {imageCard && hasDisplayableCardImage(imageCard) ? (
+              card ? (
+                <CardPreview card={card}>
+                  <div className="relative w-full h-full cursor-pointer">
+                    <CardImage
+                      card={imageCard}
+                      alt={card.name || currentRec.cardName}
+                      fill
+                      sizes="(max-width: 768px) 100vw, 400px"
+                      className="object-contain transition-transform duration-300"
+                    />
+                  </div>
+                </CardPreview>
+              ) : (
+                <div className="relative w-full h-full">
                   <CardImage
-                    card={card}
-                    alt={card.name}
+                    card={imageCard}
+                    alt={currentRec.cardName}
                     fill
                     sizes="(max-width: 768px) 100vw, 400px"
                     className="object-contain transition-transform duration-300"
                   />
                 </div>
-              </CardPreview>
+              )
             ) : (
               <p className="text-white/50 text-sm">Card image not available</p>
             )}

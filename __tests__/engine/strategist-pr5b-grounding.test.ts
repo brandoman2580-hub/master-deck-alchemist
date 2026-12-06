@@ -309,7 +309,7 @@ describe("PR5b Strategist grounding", () => {
       userQuery:
         "Which hand traps should I consider adding from legal candidates?",
     });
-    expect(key).toContain("v2:hand_traps:");
+    expect(key).toContain("v3:hand_traps:");
     expect(key).not.toBe(
       "8d034e25|hand_traps:which hand traps should i consider adding from legal candidates",
     );
@@ -412,6 +412,24 @@ describe("PR5b Strategist grounding", () => {
     expect(cleaned).toMatch(/\n- Ash Blossom/);
     expect(cleaned).toMatch(/\n- Infinite Impermanence/);
     expect(cleaned).toMatch(/\n\n\*\*Next step\*\*/);
+  });
+
+  it("keeps bold card titles inside list items (no lone dash lines on tune ratios)", () => {
+    const cleaned = sanitizeUserFacingAnswer(
+      "**Recommended copy adjustments for consistency**\n\n- **Primite Lordly Lode**: increase from 3 to 4 copies. starter improves.\n- **Sage with Eyes of Blue**: increase from 3 to 4 copies. More Tuners.\n- Add **Ghost Belle & Haunted Mansion** (1 copy) for interruption.",
+    );
+    expect(cleaned).not.toMatch(/^\s*-\s*$/m);
+    expect(cleaned).toMatch(/- \*\*Primite Lordly Lode\*\*:/);
+    expect(cleaned).toMatch(/- \*\*Sage with Eyes of Blue\*\*:/);
+    expect(cleaned).toMatch(/- Add \*\*Ghost Belle & Haunted Mansion\*\*/);
+  });
+
+  it("classifies the Tune ratios chip prompt as cuts_ratios (not starters_consistency)", () => {
+    expect(
+      classifyQueryIntent(
+        "How should I adjust my card ratios for better consistency?",
+      ),
+    ).toBe("cuts_ratios");
   });
 
   it("keeps natural-language deck, matchup, and ED summon queries in bounds", () => {

@@ -95,6 +95,17 @@ describe("card-image-url", () => {
       expect(buildCardImageUrl(42)).toBe(`${AWS_BASE}/42.jpg`);
     });
 
+    it("pins bucket-root BASE_URL to cards_small (full /cards/ keys 403)", () => {
+      process.env.NEXT_PUBLIC_CARD_IMAGE_BASE_URL =
+        "https://mda-card-images-prod.s3.us-east-1.amazonaws.com";
+      expect(buildCardImageUrl(73642296, "small")).toBe(
+        "https://mda-card-images-prod.s3.us-east-1.amazonaws.com/cards_small/73642296.jpg",
+      );
+      expect(buildCardImageUrl(73642296, "full")).toBe(
+        "https://mda-card-images-prod.s3.us-east-1.amazonaws.com/cards_small/73642296.jpg",
+      );
+    });
+
     it("returns placeholder for provisional IDs even when S3 base is set", () => {
       process.env.NEXT_PUBLIC_CARD_IMAGE_BASE_URL = AWS_BASE;
       expect(buildCardImageUrl(101302023)).toBe(CARD_IMAGE_PLACEHOLDER);

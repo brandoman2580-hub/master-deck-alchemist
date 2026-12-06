@@ -85,7 +85,9 @@ export function AssistantMarkdown({
 
   while (i < lines.length) {
     const line = lines[i] ?? "";
-    if (!line.trim()) {
+    const trimmed = line.trim();
+    if (!trimmed || /^[-*•]$/.test(trimmed) || /^\d{1,2}\.$/.test(trimmed)) {
+      // Skip blanks and lone list markers left by bad upstream formatting
       i += 1;
       continue;
     }
