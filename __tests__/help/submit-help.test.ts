@@ -125,7 +125,7 @@ describe("submitHelpReport", () => {
     expect(result.error).toMatch(/HELP_GITHUB_TOKEN/i);
   });
 
-  it("surfaces a clear error when GitHub rejects the token", async () => {
+  it("surfaces a clear error when GitHub returns 401", async () => {
     const result = await submitHelpReport(
       draft(),
       ports({
@@ -135,6 +135,22 @@ describe("submitHelpReport", () => {
       }),
     );
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/401\/403|token/i);
+    expect(result.error).toMatch(/401 Bad credentials/i);
+  });
+
+  it("surfaces a clear error when GitHub returns 403", async () => {
+    const result = await submitHelpReport(
+      draft(),
+      ports({
+        createGitHubIssue: async () => {
+          throw new Error(
+            'GitHub issue create failed: 403 {"message":"Resource not accessible by personal access token"}',
+          );
+        },
+      }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/403/i);
+    expect(result.error).toMatch(/Only select repositories|Issues/i);
   });
 });

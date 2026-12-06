@@ -160,12 +160,13 @@ async function createHelpPorts(): Promise<HelpPorts> {
       }
     },
     async createGitHubIssue({ title, body, labels }) {
-      const token = process.env.HELP_GITHUB_TOKEN?.trim();
+      const token = sanitizeGithubToken(process.env.HELP_GITHUB_TOKEN);
       if (!token) {
         throw new Error("HELP_GITHUB_TOKEN is not configured.");
       }
       const headers = {
         Accept: "application/vnd.github+json",
+        // Fine-grained (github_pat_*) and classic (ghp_*) both accept Bearer.
         Authorization: `Bearer ${token}`,
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "master-deck-alchemist-help",
@@ -194,6 +195,12 @@ async function createHelpPorts(): Promise<HelpPorts> {
       }
       if (!res.ok) {
         const text = await res.text();
+        // Log status + body only (never the token). Helps distinguish 401 vs 403.
+        console.error("Help GitHub issue create failed.", {
+          status: res.status,
+          repo: HELP_GITHUB_REPO,
+          body: text.slice(0, 500),
+        });
         throw new Error(`GitHub issue create failed: ${res.status} ${text}`);
       }
       const json = (await res.json()) as { html_url: string; number: number };
@@ -280,6 +287,20 @@ async function createHelpPorts(): Promise<HelpPorts> {
       }
     },
   };
+}
+
+/** Strip Vercel paste mistakes: quotes, accidental Bearer/token prefix, whitespace. */
+function sanitizeGithubToken(raw: string | undefined): string | null {
+  if (!raw) return null;
+  let token = raw.trim();
+  if (
+    (token.startsWith('"') && token.endsWith('"')) ||
+    (token.startsWith("'") && token.endsWith("'"))
+  ) {
+    token = token.slice(1, -1).trim();
+  }
+  token = token.replace(/^(Bearer|token)\s+/i, "").trim();
+  return token || null;
 }
 
 function emptyToNull(value: string): string | null {

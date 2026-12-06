@@ -144,11 +144,18 @@ export async function submitHelpReport(
           "Help is not configured on this deployment (missing HELP_GITHUB_TOKEN). Set it for Preview, then redeploy.",
       };
     }
-    if (/\b401\b|\b403\b/.test(detail)) {
+    if (/\b401\b/.test(detail)) {
       return {
         success: false,
         error:
-          "GitHub rejected the Help token (401/403). Use a fine-grained PAT with Issues Read/Write on this repo, set HELP_GITHUB_TOKEN for Preview, and redeploy.",
+          "GitHub rejected HELP_GITHUB_TOKEN (401 Bad credentials). Token is present but invalid — check for quotes/Bearer prefix in Vercel, regenerate the PAT, update Preview+Production, and redeploy.",
+      };
+    }
+    if (/\b403\b/.test(detail)) {
+      return {
+        success: false,
+        error:
+          "GitHub rejected HELP_GITHUB_TOKEN (403). Fine-grained PAT must use Resource owner brandoman2580-hub, Repository access “Only select repositories” → master-deck-alchemist (not “Public repositories”), and Issues → Read and write. Then redeploy.",
       };
     }
     return {
