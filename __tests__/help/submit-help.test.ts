@@ -111,4 +111,46 @@ describe("submitHelpReport", () => {
     expect(result.issueUrl).toContain("/issues/99");
     expect(result.error).toMatch(/email/i);
   });
+
+  it("surfaces a clear error when HELP_GITHUB_TOKEN is missing", async () => {
+    const result = await submitHelpReport(
+      draft(),
+      ports({
+        createGitHubIssue: async () => {
+          throw new Error("HELP_GITHUB_TOKEN is not configured.");
+        },
+      }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/HELP_GITHUB_TOKEN/i);
+  });
+
+  it("surfaces a clear error when GitHub returns 401", async () => {
+    const result = await submitHelpReport(
+      draft(),
+      ports({
+        createGitHubIssue: async () => {
+          throw new Error("GitHub issue create failed: 401 Bad credentials");
+        },
+      }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/401 Bad credentials/i);
+  });
+
+  it("surfaces a clear error when GitHub returns 403", async () => {
+    const result = await submitHelpReport(
+      draft(),
+      ports({
+        createGitHubIssue: async () => {
+          throw new Error(
+            'GitHub issue create failed: 403 {"message":"Resource not accessible by personal access token"}',
+          );
+        },
+      }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/403/i);
+    expect(result.error).toMatch(/Only select repositories|Issues/i);
+  });
 });

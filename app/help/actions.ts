@@ -7,8 +7,6 @@ import { headers } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
 import {
   HELP_GITHUB_REPO,
-  HELP_INITIAL_STATE,
-  HELP_RATE_LIMIT,
   HELP_SCREENSHOT_BUCKET,
   HELP_SUPPORT_EMAIL,
   type HelpFormState,
@@ -31,26 +29,28 @@ const LOGO_CID = "mda-logo";
  * - optional HELP_TO — inbox that receives mail (Gmail OK), defaults to
  *   barmenta.dev@gmail.com; also used as replyTo
  * - SUPABASE_SERVICE_ROLE_KEY for private screenshot storage
+ *
+ * Note: this file may only export async functions (`"use server"` rule).
+ * Import HELP_INITIAL_STATE from `@/lib/help/option-b`, not from here.
  */
 export async function submitHelpFeedback(
   _prev: HelpFormState,
   formData: FormData,
 ): Promise<HelpFormState> {
-  if (!formData) return _prev;
-
+  // Entire body must be catchable — uncaught throws become opaque RSC digests.
   try {
-    await assertSameOrigin();
-  } catch {
-    return { success: false, error: "Invalid request origin." };
-  }
+    if (!formData) return _prev;
 
-  const file = formData.get("screenshot");
-  const screenshot =
-    file instanceof File && file.size > 0
-      ? new Uint8Array(await file.arrayBuffer())
-      : null;
+    if (!(await isTrustedOrigin())) {
+      return { success: false, error: "Invalid request origin." };
+    }
 
-  try {
+    const file = formData.get("screenshot");
+    let screenshot: Uint8Array | null = null;
+    if (file instanceof File && file.size > 0) {
+      screenshot = new Uint8Array(await file.arrayBuffer());
+    }
+
     return await submitHelpReport(
       {
         category: String(formData.get("category") ?? ""),
@@ -68,23 +68,47 @@ export async function submitHelpFeedback(
     );
   } catch (error) {
     console.error("Help submit failed.", error);
+    const detail = error instanceof Error ? error.message : "";
+    if (detail.includes("HELP_GITHUB_TOKEN is not configured")) {
+      return {
+        success: false,
+        error:
+          "Help is not configured on this deployment (missing HELP_GITHUB_TOKEN). Set it for Preview, then redeploy.",
+      };
+    }
     return { success: false, error: "Feedback could not be sent. Try again." };
   }
 }
 
-async function assertSameOrigin(): Promise<void> {
+/**
+ * Soft same-origin check (returns false instead of throwing).
+ * Next.js also enforces Origin vs x-forwarded-host before the action runs;
+ * see experimental.serverActions.allowedOrigins in next.config.mjs.
+ */
+async function isTrustedOrigin(): Promise<boolean> {
   const h = await headers();
   const origin = h.get("origin");
-  if (!origin) return;
-  const host = h.get("x-forwarded-host") ?? h.get("host");
-  if (!host) return;
+  if (!origin) return true;
+  const hostRaw = h.get("x-forwarded-host") ?? h.get("host");
+  if (!hostRaw) return true;
+
   let originHost: string;
   try {
-    originHost = new URL(origin).host;
+    originHost = new URL(origin).host.toLowerCase();
   } catch {
-    throw new Error("bad origin");
+    return false;
   }
-  if (originHost !== host) throw new Error("origin mismatch");
+
+  // x-forwarded-host can be a comma-separated list; compare against each.
+  const hosts = hostRaw.split(",").map((part) => part.trim().toLowerCase());
+  if (hosts.some((host) => host === originHost)) return true;
+
+  // Same registrable Vercel preview family (branch alias vs deployment URL).
+  if (originHost.endsWith(".vercel.app") && hosts.some((host) => host.endsWith(".vercel.app"))) {
+    return true;
+  }
+
+  return false;
 }
 
 async function createHelpPorts(): Promise<HelpPorts> {
@@ -136,26 +160,47 @@ async function createHelpPorts(): Promise<HelpPorts> {
       }
     },
     async createGitHubIssue({ title, body, labels }) {
-      const token = process.env.HELP_GITHUB_TOKEN;
+      const token = sanitizeGithubToken(process.env.HELP_GITHUB_TOKEN);
       if (!token) {
         throw new Error("HELP_GITHUB_TOKEN is not configured.");
       }
-      const res = await fetch(
-        `https://api.github.com/repos/${HELP_GITHUB_REPO}/issues`,
-        {
+      const headers = {
+        Accept: "application/vnd.github+json",
+        // Fine-grained (github_pat_*) and classic (ghp_*) both accept Bearer.
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "master-deck-alchemist-help",
+        "Content-Type": "application/json",
+      } as const;
+
+      async function postIssue(includeLabels: boolean): Promise<Response> {
+        return fetch(`https://api.github.com/repos/${HELP_GITHUB_REPO}/issues`, {
           method: "POST",
-          headers: {
-            Accept: "application/vnd.github+json",
-            Authorization: `Bearer ${token}`,
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "master-deck-alchemist-help",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ title, body, labels }),
-        },
-      );
+          headers,
+          body: JSON.stringify(
+            includeLabels ? { title, body, labels } : { title, body },
+          ),
+        });
+      }
+
+      // Custom labels (needs-triage, card-data, feedback) may not exist yet.
+      // GitHub returns 422 for unknown labels — retry without labels so Help
+      // still opens an issue. Category remains in the title/body.
+      let res = await postIssue(labels.length > 0);
+      if (!res.ok && res.status === 422 && labels.length > 0) {
+        console.warn(
+          "Help GitHub labels rejected; retrying issue create without labels.",
+        );
+        res = await postIssue(false);
+      }
       if (!res.ok) {
         const text = await res.text();
+        // Log status + body only (never the token). Helps distinguish 401 vs 403.
+        console.error("Help GitHub issue create failed.", {
+          status: res.status,
+          repo: HELP_GITHUB_REPO,
+          body: text.slice(0, 500),
+        });
         throw new Error(`GitHub issue create failed: ${res.status} ${text}`);
       }
       const json = (await res.json()) as { html_url: string; number: number };
@@ -177,13 +222,22 @@ async function createHelpPorts(): Promise<HelpPorts> {
       return { signedUrl: data?.signedUrl ?? null };
     },
     async sendEmail({ subject, html, text, screenshot, logoBytes, logoContentType }) {
-      const apiKey = process.env.RESEND_API_KEY;
+      const apiKey = process.env.RESEND_API_KEY?.trim();
       // from MUST use a Resend-verified domain (not free Gmail).
-      const from = process.env.HELP_FROM ?? process.env.FEEDBACK_FROM;
+      const from = (process.env.HELP_FROM ?? process.env.FEEDBACK_FROM ?? "").trim();
       // to / replyTo MAY be Gmail — Resend only restricts the From domain.
-      const to = process.env.HELP_TO ?? process.env.FEEDBACK_TO ?? HELP_SUPPORT_EMAIL;
+      const to = (
+        process.env.HELP_TO ??
+        process.env.FEEDBACK_TO ??
+        HELP_SUPPORT_EMAIL
+      ).trim();
       if (!apiKey || !from) {
         throw new Error("Help email env is not configured (RESEND_API_KEY, HELP_FROM).");
+      }
+      if (/@gmail\.com\s*>?$/i.test(from) || /@gmail\.com$/i.test(from)) {
+        throw new Error(
+          "HELP_FROM must use the verified domain (e.g. noreply@masterdeckalchemist.com), not Gmail.",
+        );
       }
       // Dynamic import: static `resend` pulls postal-mime (needs TextEncoder) into
       // any Jest graph that loads HelpDialog via menus/navbar.
@@ -235,6 +289,20 @@ async function createHelpPorts(): Promise<HelpPorts> {
   };
 }
 
+/** Strip Vercel paste mistakes: quotes, accidental Bearer/token prefix, whitespace. */
+function sanitizeGithubToken(raw: string | undefined): string | null {
+  if (!raw) return null;
+  let token = raw.trim();
+  if (
+    (token.startsWith('"') && token.endsWith('"')) ||
+    (token.startsWith("'") && token.endsWith("'"))
+  ) {
+    token = token.slice(1, -1).trim();
+  }
+  token = token.replace(/^(Bearer|token)\s+/i, "").trim();
+  return token || null;
+}
+
 function emptyToNull(value: string): string | null {
   const trimmed = value.trim();
   return trimmed ? trimmed.slice(0, 500) : null;
@@ -246,5 +314,3 @@ function parseOptionalCount(value: FormDataEntryValue | null): number | null {
   if (!Number.isFinite(n)) return null;
   return Math.max(0, Math.floor(n));
 }
-
-export { HELP_INITIAL_STATE, HELP_RATE_LIMIT };
