@@ -51,7 +51,10 @@ describe("HelpDialog Option B redesign", () => {
       />,
     );
 
-    expect(screen.getByRole("dialog", { name: "Help" })).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Help" });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog.className).toMatch(/bg-white\/10/);
+    expect(dialog.className).not.toContain("bg-[#14181f]");
     expect(await axe(container)).toHaveNoViolations();
 
     await user.click(screen.getByRole("tab", { name: "Report" }));

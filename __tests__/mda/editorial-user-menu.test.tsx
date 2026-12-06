@@ -56,19 +56,19 @@ describe("EditorialUserMenu", () => {
     mockSignOut.mockClear();
   });
 
-  it("opens an editorial menu with the signed-in email and logout", async () => {
+  it("uses the shared v1 UserMenu with Help and logout", async () => {
     const user = userEvent.setup();
     render(<EditorialUserMenu />);
 
     const trigger = screen.getByRole("button", { name: "User menu" });
     expect(trigger).toHaveTextContent("B");
-    expect(trigger.className).toContain("bg-[#14181f]");
+    expect(trigger.className).toMatch(/bg-white\/10/);
+    expect(trigger.className).not.toContain("bg-[#14181f]");
 
     await user.click(trigger);
 
     expect(await screen.findByText("duelist@example.com")).toBeInTheDocument();
-    const help = screen.getByRole("menuitem", { name: /help/i });
-    expect(help).not.toHaveAttribute("data-disabled");
+    expect(screen.getByRole("menuitem", { name: /help/i })).toBeEnabled();
     sessionStorage.setItem(
       "mda.live-deck.v1",
       JSON.stringify({
@@ -86,7 +86,6 @@ describe("EditorialUserMenu", () => {
     );
     await user.click(screen.getByRole("menuitem", { name: /logout/i }));
     expect(mockSignOut).toHaveBeenCalledTimes(1);
-    // The reload after sign-out must not restore the signed-in deck.
     expect(sessionStorage.getItem("mda.live-deck.v1")).toBeNull();
 
     await user.click(trigger);

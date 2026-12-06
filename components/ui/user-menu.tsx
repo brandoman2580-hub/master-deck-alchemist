@@ -6,7 +6,6 @@ import { HelpCircle, LogOut } from "lucide-react";
 import { useUserStore } from "@/store/useUserStore";
 import { createClient } from "@/utils/supabase/client";
 import { HelpDialog } from "@/components/mda/help/help-dialog";
-import { MdaGlassPopover } from "@/components/mda/glass-popover";
 import { cn } from "@/lib/utils";
 import { clearSignedInDeckState } from "@/lib/deck/clear-signed-in-deck-state";
 
@@ -29,12 +28,11 @@ function getInitials(
 }
 
 const menuItemClass =
-  "flex w-full items-center gap-2 px-3 py-2.5 text-left font-mda text-sm font-semibold uppercase tracking-wide text-mda-ink transition-[background-color,color] duration-200 ease-in-out hover:bg-mda-ink/10 hover:text-mda-ink-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-mda-focus disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
+  "flex w-full items-center gap-2 px-3 py-2.5 text-left font-open-sans text-sm font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-cyan-400";
 
 /**
- * Avatar menu — {@link MdaGlassPopover} shell, portaled above page chrome.
- * Stay below the magnetic cursor (z≈10000) so the morph ring paints on top.
- * While open, magnetic targeting scopes to this menu (see magnetic-targets).
+ * Avatar menu — production v1 frosted dark dropdown (navbar chrome).
+ * Help opens the Option B dialog; Logout clears signed-in deck state.
  */
 export function UserMenu(): ReactNode {
   const user = useUserStore((state) => state.user);
@@ -123,12 +121,10 @@ export function UserMenu(): ReactNode {
       <button
         ref={triggerRef}
         type="button"
-        data-magnetic
         className={cn(
-          "relative flex h-10 w-10 items-center justify-center border-2 border-mda-ink/40 font-display text-sm font-bold text-mda-ink",
-          "transition-[background-color,border-color] duration-200 ease-in-out",
-          "hover:bg-mda-ink/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mda-focus",
-          dropdownOpen && "border-mda-cyan bg-mda-ink/10",
+          "flex h-10 w-10 items-center justify-center rounded-lg border border-white/20 bg-white/10 font-heading text-sm font-bold text-white transition-colors",
+          "hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400",
+          dropdownOpen && "bg-white/15",
         )}
         aria-label="User menu"
         aria-expanded={dropdownOpen}
@@ -145,22 +141,29 @@ export function UserMenu(): ReactNode {
             data-mda-user-menu
             role="menu"
             aria-label="User menu"
-            className="pointer-events-auto fixed z-[1000] w-56"
+            className="pointer-events-auto fixed z-[1000] w-48"
             style={{
               top: `${dropdownPosition.top}px`,
               right: `${dropdownPosition.right}px`,
             }}
           >
-            <MdaGlassPopover panelClassName="py-1">
+            <div
+              className="rounded-xl border border-white/20 bg-white/10 py-2 shadow-lg backdrop-blur-xl"
+              style={{
+                WebkitBackdropFilter: "blur(12px) saturate(160%)",
+                backdropFilter: "blur(12px) saturate(160%)",
+              }}
+              data-mda-glass-popover
+              data-mda-glass-surface
+            >
               {user.email ? (
-                <p className="truncate px-3 py-2 font-open-sans text-xs text-mda-ink-muted">
+                <p className="truncate px-3 py-2 font-open-sans text-xs text-white/60">
                   {user.email}
                 </p>
               ) : null}
               <button
                 type="button"
                 role="menuitem"
-                data-magnetic
                 className={menuItemClass}
                 onClick={() => {
                   setDropdownOpen(false);
@@ -173,7 +176,6 @@ export function UserMenu(): ReactNode {
               <button
                 type="button"
                 role="menuitem"
-                data-magnetic
                 className={menuItemClass}
                 onClick={() => {
                   void handleLogout();
@@ -182,7 +184,7 @@ export function UserMenu(): ReactNode {
                 <LogOut className="h-4 w-4 shrink-0" aria-hidden />
                 Logout
               </button>
-            </MdaGlassPopover>
+            </div>
           </div>,
           document.body,
         )}

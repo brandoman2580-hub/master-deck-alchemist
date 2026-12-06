@@ -1,15 +1,15 @@
-/** Help hub FAQ copy (Option B — single secure submit). */
+/** Help hub FAQ copy (Option B — single secure submit). Uses v1 nav labels. */
 
 export const HELP_ANSWERS = [
   {
     id: "open",
     title: "Where a deck opens",
-    body: "Archives is home. Choose a deck there. The Workshop opens on that deck's last board.",
+    body: "Saved Decks is home. Choose a deck there. Deck Builder opens on that deck so you can keep editing.",
   },
   {
     id: "share",
     title: "How share import works",
-    body: "Open the share link to preview the list. Import copies it into the Workshop so you can edit your own copy.",
+    body: "Open the share link to preview the list. Import copies it into Deck Builder so you can edit your own copy.",
   },
   {
     id: "format",
@@ -24,7 +24,7 @@ export const HELP_ANSWERS = [
   {
     id: "resume",
     title: "How to resume an unfinished deck",
-    body: "Unfinished decks stay on Archives. Open one to continue the last board. The landing page does not resume a deck.",
+    body: "Unfinished decks stay on Saved Decks. Open one to continue in Deck Builder. The landing page does not resume a deck.",
   },
   {
     id: "report",

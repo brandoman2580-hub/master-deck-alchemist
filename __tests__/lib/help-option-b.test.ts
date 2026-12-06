@@ -36,6 +36,9 @@ describe("Help Option B redesign", () => {
       "How to send feedback",
     ]);
     expect(HELP_ANSWERS.find((a) => a.id === "report")?.body).toMatch(/Submit Feedback/i);
+    expect(HELP_ANSWERS.find((a) => a.id === "open")?.body).toMatch(/Saved Decks/i);
+    expect(HELP_ANSWERS.find((a) => a.id === "open")?.body).toMatch(/Deck Builder/i);
+    expect(HELP_ANSWERS.find((a) => a.id === "open")?.body).not.toMatch(/Archives|Workshop/i);
   });
 
   it("uses Brandin's radio labels and GitHub label pairs", () => {
