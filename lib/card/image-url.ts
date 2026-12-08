@@ -104,7 +104,16 @@ export function buildCardImageUrl(
 
   const base = getCardImageBaseUrl();
   if (base) {
-    return `${base}/${cardId}.jpg`;
+    // S3 only hosts cards_small/ today. If BASE_URL is the bucket root or /cards,
+    // pin to cards_small so next/image + object keys resolve (full /cards/ 403s).
+    const folder = "cards_small";
+    if (/\/cards_small\/?$/.test(base)) {
+      return `${base}/${cardId}.jpg`;
+    }
+    if (/\/cards\/?$/.test(base)) {
+      return `${base.replace(/\/cards\/?$/, `/${folder}`)}/${cardId}.jpg`;
+    }
+    return `${base}/${folder}/${cardId}.jpg`;
   }
 
   if (isExternalCardImageFallbackDisabled()) {

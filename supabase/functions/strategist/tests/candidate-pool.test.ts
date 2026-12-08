@@ -406,7 +406,7 @@ Deno.test(
       userQuery:
         "Which hand traps should I consider adding from legal candidates?",
     });
-    assertEquals(STRATEGIST_ADVICE_CACHE_SCHEMA >= 2, true);
+    assertEquals(STRATEGIST_ADVICE_CACHE_SCHEMA >= 3, true);
     assertEquals(
       key,
       `8d034e25|v${STRATEGIST_ADVICE_CACHE_SCHEMA}:hand_traps:which hand traps should i consider adding from legal candidates`,

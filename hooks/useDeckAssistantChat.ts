@@ -531,7 +531,7 @@ export function useDeckAssistantChat({
         : "";
 
       const mappedRecommendations = response.recommendations?.map((rec) => ({
-        cardId: rec.cardId,
+        cardId: Number(rec.cardId) || 0,
         cardName: rec.cardName,
         reason: rec.reason,
         priority: rec.priority,

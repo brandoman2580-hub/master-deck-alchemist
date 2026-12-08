@@ -1,7 +1,7 @@
 {
-  "id": "draft_ratio_advice_v1",
-  "status": "draft",
-  "notes": "PR5 draft golden — replace with Brandin-approved sample in PR7",
+  "id": "golden_ratio_advice_v1",
+  "status": "approved",
+  "notes": "Brandin-approved golden (2026-12-05 PT) — structured ratio advice; no lone dash lines; no combo soft-directs",
   "request": {
     "deckHash": "deadbeef",
     "intent": "How should I adjust my card ratios for better consistency?",
@@ -9,10 +9,10 @@
   },
   "response": {
     "mode": "tune_copies",
-    "answer": "Trim the 3-ofs that collide on your normal summon and keep two reliable starters.",
+    "answer": "**Recommended copy adjustments for consistency**\n\n- **Sage with Eyes of Blue**: keep at 3 — primary Tuner starter; cutting it bricks opens.\n- **Maiden of White**: 2→3 if Main has room — raises extender access without colliding on the Normal Summon.\n- Trim a 3-of that collides on your Normal Summon before adding more one-ofs.",
     "redirectHint": null,
     "recommendations": [],
-    "mustContainAnswer": ["starters", "Trim"],
+    "mustContainAnswer": ["Sage with Eyes of Blue", "copy"],
     "forbidRedirectHints": ["workshop_combos", "workshop_matchups"]
   }
 }

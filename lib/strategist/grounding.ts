@@ -341,11 +341,13 @@ export function classifyQueryIntent(question: string): QueryIntent {
   if (/\b(extra\s*deck|synchro|fusion|xyz|link|boss\s+monster)\b/i.test(q) && /\b(add|recommend|suggest|replace|upgrade|improve|cut|options?)\b/i.test(q)) {
     return "extra_deck";
   }
-  if (/\b(starters?|consistency|brick|bricking|bricky|openers?|unplayable)\b/i.test(q)) {
-    return "starters_consistency";
-  }
+  // Ratio / copy-count asks must win over "consistency" — the Tune ratios chip
+  // prompt contains both words and was mis-routed to starters_consistency.
   if (/\b(cut|cuts|trim|shave|ratio|ratios|copies|copy|pitch|40\s*cards?|41\s*cards?)\b/i.test(q)) {
     return "cuts_ratios";
+  }
+  if (/\b(starters?|consistency|brick|bricking|bricky|openers?|unplayable)\b/i.test(q)) {
+    return "starters_consistency";
   }
   if (/\b(vs\.?|versus|against|matchup|snake[- ]?eye|tenpai|yubel|branded|fiendsmith|ryzeal|maliss|labrynth|kashtira|tearlaments)\b/i.test(q)) {
     return "matchup";
@@ -919,9 +921,10 @@ export function alignRecommendationsToAnswer(args: {
 
 /**
  * Bump when candidate-pool / grounding semantics change so poisoned 24h
- * `deck_assistant_cache` rows (e.g. pre-#35 Cryme hand-trap answers) miss.
+ * `deck_assistant_cache` rows (e.g. pre-#35 Cryme hand-trap answers, lone
+ * dash list formatting from bold-lift) miss.
  */
-export const STRATEGIST_ADVICE_CACHE_SCHEMA = 2;
+export const STRATEGIST_ADVICE_CACHE_SCHEMA = 3;
 
 /**
  * Normalized intent-aware cache key so distinct questions never hit stale
@@ -945,25 +948,82 @@ export function buildIntentAwareCacheKey(args: {
   return `${args.deckHash}|v${STRATEGIST_ADVICE_CACHE_SCHEMA}:${args.intent}:${normalizedQuery}${hand}`;
 }
 
+function isLoneListMarker(line: string): boolean {
+  return /^([-*•]|\d{1,2}\.)$/.test(line.trim());
+}
+
 /**
- * Normalize markdown so mid-flow bold "headings" and lists are scannable.
- * Models often emit `**Heading**` inline; push those onto their own lines.
+ * Lift mid-flow `**Heading**` onto its own block. Caller decides whether the
+ * first segment stays prefixed (e.g. list marker).
  */
-export function normalizeAnswerMarkdown(text: string): string {
-  let out = text.replace(/\r\n/g, "\n");
-  // Inline **Heading** mid-sentence → own block
-  out = out.replace(
+function liftInlineBoldHeadings(segment: string): string {
+  return segment.replace(
     /([^\n])[ \t]*(\*\*[^*\n]{2,80}\*\*)[ \t]*(?=\S)/g,
     "$1\n\n$2\n\n",
   );
-  // Ensure list markers begin on a new line
-  out = out.replace(/([^\n])[ \t]+([-*•])[ \t]+/g, "$1\n$2 ");
-  out = out.replace(/([^\n])[ \t]+(\d{1,2}\.)[ \t]+/g, "$1\n$2 ");
-  // Trim trailing spaces per line; keep intentional blank lines
-  out = out
-    .split("\n")
-    .map((line) => line.replace(/[ \t]+$/g, ""))
-    .join("\n");
+}
+
+/**
+ * Normalize markdown so mid-flow bold "headings" and lists are scannable.
+ * Models often emit `**Heading**` inline; push those onto their own lines.
+ * Preserve `- **Card**: …` list titles (do not leave lone `-` lines).
+ */
+export function normalizeAnswerMarkdown(text: string): string {
+  let out = text.replace(/\r\n/g, "\n");
+  // Ensure cramped inline list markers begin on a new line first
+  out = out.replace(/([^\n])[ \t]+([-*•])[ \t]+(?=\S)/g, "$1\n$2 ");
+  out = out.replace(/([^\n])[ \t]+(\d{1,2}\.)[ \t]+(?=\S)/g, "$1\n$2 ");
+
+  const rebuilt: string[] = [];
+  const pushParts = (parts: string[], listPrefix?: string) => {
+    let first = true;
+    for (const part of parts) {
+      const cleaned = part.replace(/[ \t]+$/g, "");
+      if (isLoneListMarker(cleaned)) continue;
+      if (!cleaned) {
+        if (!first) rebuilt.push("");
+        continue;
+      }
+      if (first && listPrefix) {
+        rebuilt.push(`${listPrefix} ${cleaned}`);
+      } else {
+        rebuilt.push(cleaned);
+      }
+      first = false;
+    }
+  };
+
+  for (const rawLine of out.split("\n")) {
+    const line = rawLine.replace(/[ \t]+$/g, "");
+    if (isLoneListMarker(line)) {
+      // Drop empty markers left by scrub / prior bad lifts
+      continue;
+    }
+
+    const listMatch = line.trim().match(/^([-*•]|\d{1,2}\.)\s+(.*)$/);
+    if (listMatch) {
+      const marker = listMatch[1]!;
+      const body = listMatch[2]!;
+      // Card-title bullets stay intact:
+      // `- **Primite…**: …` and `- Add **Ghost Belle** …`
+      if (
+        /^\*\*[^*\n]+\*\*/.test(body) ||
+        /^(Add|Increase|Decrease|Cut|Keep|Trim|Remove|Run|Play)\b[\s\S]*\*\*[^*\n]+\*\*/i.test(
+          body,
+        )
+      ) {
+        rebuilt.push(`${marker} ${body}`);
+        continue;
+      }
+      // Mid-item section headings may still lift (`- Ash **Next step** Ask`)
+      pushParts(liftInlineBoldHeadings(body).split("\n"), marker);
+      continue;
+    }
+
+    pushParts(liftInlineBoldHeadings(line).split("\n"));
+  }
+
+  out = rebuilt.join("\n");
   out = out.replace(/\n{3,}/g, "\n\n");
   return out.trim();
 }
