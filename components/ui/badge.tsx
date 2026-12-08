@@ -36,17 +36,20 @@ export interface BadgeProps
     >,
     VariantProps<typeof badgeVariants> {}
 
+const subscribeNoop = () => () => {};
+
 function Badge({ className, variant, ...props }: BadgeProps) {
   const prefersReducedMotion = useReducedMotion();
-  const hasAnimatedRef = React.useRef(false);
-
-  // Only animate on initial mount, not on every render
-  // This prevents infinite loops in virtualized lists
-  // Mark as animated immediately to prevent re-animation on re-renders
-  const shouldAnimate = !hasAnimatedRef.current && !prefersReducedMotion;
-  if (shouldAnimate) {
-    hasAnimatedRef.current = true;
-  }
+  // False on the server and while hydrating, true for client-only mounts, so the
+  // SSR markup and the hydration render both start from the settled state.
+  const isClientOnlyMount = React.useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
+  // Fixed at mount: `initial` must not change on re-render (virtualized lists).
+  const [animateOnMount] = React.useState(isClientOnlyMount);
+  const shouldAnimate = animateOnMount && !prefersReducedMotion;
 
   return (
     <motion.div

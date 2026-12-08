@@ -22,7 +22,7 @@ import type { Card } from "@/types/card";
 import { openLoginModal } from "@/lib/helpers";
 import { Badge } from "@/components/ui/badge";
 import { ShareLinkDialog } from "@/components/ui/share-link-dialog";
-import { DeckCostDisplay } from "./deck-cost-display";
+import { DeckCostDisplay } from "@/components/mda/deck-cost-display";
 import { SortControls } from "./sort-controls";
 import { validateBanlistCompliance } from "@/lib/validation/deck-validator";
 
@@ -30,8 +30,8 @@ interface DeckHeaderProps {
   currentDeckName: string;
   currentDeck: DeckType;
   user: { id: string } | null;
-  deckMode: DeckMode;
-  setDeckMode: (mode: DeckMode) => void;
+  deckFormat: DeckMode;
+  setDeckFormat: (mode: DeckMode) => void;
   updateDeckMode: (mode: DeckMode) => void;
   clearDeck: () => void;
   renameDeck: (name: string) => void;
@@ -51,8 +51,8 @@ export function DeckHeader({
   currentDeckName,
   currentDeck,
   user,
-  deckMode,
-  setDeckMode,
+  deckFormat,
+  setDeckFormat,
   updateDeckMode,
   clearDeck,
   renameDeck,
@@ -68,7 +68,7 @@ export function DeckHeader({
   // Internal state for rename dialog
   const [isRenameOpen, setIsRenameOpen] = useState(false);
   const [deckName, setDeckName] = useState(currentDeckName || "");
-  const [selectedMode, setSelectedMode] = useState<DeckMode>(deckMode);
+  const [selectedMode, setSelectedMode] = useState<DeckMode>(deckFormat);
   const [isShareDialogOpen, setIsShareDialogOpen] = useState(false);
 
   // Compute banlist violations (deck out of sync with banlist)
@@ -93,12 +93,16 @@ export function DeckHeader({
   useEffect(() => {
     if (isRenameOpen) {
       setDeckName(currentDeckName || "");
-      setSelectedMode(deckMode);
+      setSelectedMode(deckFormat);
     }
-  }, [isRenameOpen, currentDeckName, deckMode]);
+  }, [isRenameOpen, currentDeckName, deckFormat]);
 
-  const displayName = deckName.length > 40 ? `${deckName.slice(0, 40)}...` : deckName;
-  const shouldTruncate = deckName.length > 40;
+  const resolvedDeckName = currentDeckName || "";
+  const displayName =
+    resolvedDeckName.length > 40
+      ? `${resolvedDeckName.slice(0, 40)}...`
+      : resolvedDeckName;
+  const shouldTruncate = resolvedDeckName.length > 40;
 
   return (
     <CardHeader className="pb-2 pt-0 space-y-3">
@@ -135,7 +139,7 @@ export function DeckHeader({
                 <DialogDescription className="text-white/80">
                   Your deck contains too many copies of Limited, Semi-Limited, or Forbidden cards.
                   This can happen if the banlist was recently updated. Please remove or reduce the
-                  following cards to comply with the current {deckMode} banlist.
+                  following cards to comply with the current {deckFormat} banlist.
                 </DialogDescription>
               </DialogHeader>
               <ul className="space-y-2 max-h-60 overflow-y-auto">
@@ -155,12 +159,12 @@ export function DeckHeader({
         {hasCards && (
           <Badge
             variant="outline"
-            className={`px-3 py-1.5 font-semibold text-xs border-white/20 text-white flex-shrink-0 ${deckMode === "TCG"
+            className={`px-3 py-1.5 font-semibold text-xs border-white/20 text-white flex-shrink-0 ${deckFormat === "TCG"
                 ? "bg-red-500/80 border-red-400/50"
                 : "bg-blue-500/80 border-blue-400/50"
               }`}
           >
-            {deckMode}
+            {deckFormat}
           </Badge>
         )}
       </div>
@@ -169,7 +173,7 @@ export function DeckHeader({
       {hasCards && (
         <DeckCostDisplay
           deck={currentDeck}
-          deckMode={deckMode}
+          deckFormat={deckFormat}
           mdRarityMap={mdRarityMap}
           cardLookup={cardLookup}
         />
@@ -241,8 +245,8 @@ export function DeckHeader({
                       ) {
                         renameDeck(deckName.trim());
                       }
-                      if (selectedMode !== deckMode) {
-                        setDeckMode(selectedMode);
+                      if (selectedMode !== deckFormat) {
+                        setDeckFormat(selectedMode);
                         updateDeckMode(selectedMode);
                       }
                       setIsRenameOpen(false);
@@ -299,7 +303,7 @@ export function DeckHeader({
                 type: card.type,
                 desc: card.desc,
               })),
-              mode: currentDeck.mode,
+              mode: currentDeck.deckFormat,
             }}
           />
 
@@ -325,7 +329,7 @@ export function DeckHeader({
             sortDirection={deckSortDirection}
             onSortChange={onDeckSortChange}
             onSortDirectionChange={onDeckSortDirectionChange}
-            deckMode={deckMode}
+            deckFormat={deckFormat}
           />
         )}
       </div>

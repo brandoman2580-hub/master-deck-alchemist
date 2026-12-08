@@ -1,7 +1,7 @@
 import { getAccessToken } from "../supabaseClient";
 import { DeckType } from "../../types/types";
 import type { RecommenderResponse } from "../../types/recommender";
-import { extractNumberConstraint } from "../utils/prompt-utils";
+import { extractNumberConstraint } from "../v1/utils/prompt-utils";
 
 export interface EnhancedDeckAnalysis {
   playstyle: 'Combo' | 'Midrange' | 'Control' | 'Stun' | 'Beatdown' | 'Balanced';

@@ -4,18 +4,18 @@ import type { ReactNode } from "react";
 export const metadata: Metadata = {
   title: "Deck Tester",
   description:
-    "Test your Yu-Gi-Oh! decks with AI-powered matchup analysis, duel simulations, and strategic insights. Compare your deck against meta decks and optimize for competitive play.",
+    "Opening Hand & Hypergeometric Probability Lab — exact starter, interaction, and brick odds for going first or second, plus a tagged draw lab. Not a duel simulator.",
   keywords: [
     "yugioh deck tester",
-    "deck simulation",
-    "matchup analysis",
-    "yugioh deck testing",
-    "competitive deck analysis",
+    "opening hand probability",
+    "hypergeometric deck consistency",
+    "yugioh brick chance",
+    "going first going second odds",
   ],
   openGraph: {
     title: "Deck Tester | Master Deck Alchemist",
     description:
-      "Test your Yu-Gi-Oh! decks with AI-powered matchup analysis, duel simulations, and strategic insights.",
+      "Truthful opening-hand consistency lab with exact hypergeometric odds and a Fisher–Yates draw lab.",
   },
 };
 

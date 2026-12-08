@@ -1,0 +1,21 @@
+Subject: Please run orphan Storage scanner (deleteS3Keys) — Usage may still show ~2.8 GB
+
+Project ref: izshwywgfaozmisedwxm
+Project name: supabase-md-alchemist
+
+Hello,
+
+We upgraded to Pro temporarily to clean Storage.
+
+Current API/DB state:
+- `storage.buckets` = 0
+- `storage.objects` = 0
+- Supabase S3-compatible API lists **no buckets** and **0 bytes**
+- Card images were migrated to AWS S3 (`mda-card-images-prod`); app no longer uses Supabase Storage
+
+Earlier, SQL deletes on `storage.objects` created orphans (classic failure mode).
+If Dashboard → Usage → Storage Size still shows ~2–3 GB despite empty metadata,
+please run the **orphan object scanner** with **deleteS3Keys** for this project
+so billed Storage Size matches reality (~0 GB).
+
+Thank you.

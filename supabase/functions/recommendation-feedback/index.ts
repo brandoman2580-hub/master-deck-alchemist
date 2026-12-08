@@ -1,16 +1,14 @@
-// Recommendation feedback ingestion endpoint (Phase 4)
-// Rationale: Secure, idempotent feedback collection with rate limiting and spam detection
-// Supports both legacy format and new telemetry schema
+// Recommendation feedback ingestion endpoint for Strategist & deck recommendations.
+// Handles CORS preflight (OPTIONS), JWT authentication, rate limiting, spam screening,
+// and telemetry/legacy feedback storage.
 
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { corsHeaders } from "../_shared/cors.ts";
 
-// Rate limiting: Max 10 feedback submissions per minute per user
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const RATE_LIMIT_MAX_REQUESTS = 10;
+const RATE_LIMIT_MAX_REQUESTS = 20;
 
-// In-memory rate limit store (for edge function statelessness, consider Redis in production)
 const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
 
 function checkRateLimit(userId: string): boolean {
@@ -33,48 +31,48 @@ function checkRateLimit(userId: string): boolean {
   return true;
 }
 
-// Basic spam detection: Check for suspicious patterns
 function detectSpam(feedbackText: string | null): boolean {
   if (!feedbackText) return false;
 
   const text = feedbackText.toLowerCase();
   const spamPatterns = [
-    /(.)\1{10,}/, // Repeated characters (e.g., "aaaaaaaaaa")
-    /.{500,}/, // Extremely long text
-    /(http|www\.|\.com|\.net)/i, // URLs
-    /(buy|sell|cheap|discount|offer)/i, // Commercial keywords
+    /(.)\1{10,}/,
+    /.{500,}/,
+    /(http|www\.|\.com|\.net)/i,
+    /(buy|sell|cheap|discount|offer)/i,
   ];
 
   return spamPatterns.some((pattern) => pattern.test(text));
 }
 
-// ============================================================================
-//: Telemetry Schema
-// ============================================================================
-
 const TelemetryFeedbackZ = z.object({
-  deckFingerprint: z.string(),
-  suggestionId: z.string(),
+  deckFingerprint: z.string().min(1),
+  suggestionId: z.string().min(1),
   accepted: z.boolean(),
-  timestamp: z.string().optional(), // ISO string, defaults to now
-  userId: z.string().optional(), // Optional, will use auth user if not provided
-  //: Rich feedback fields
+  timestamp: z.string().optional(),
+  userId: z.string().optional(),
   cardId: z.string().optional(),
   rejectionReasons: z.array(z.string()).optional(),
   feedbackText: z.string().optional(),
-  context: z.record(z.string(), z.any()).optional(),
+  context: z.record(z.string(), z.unknown()).optional(),
 });
 
-// Legacy feedback schema (for backward compatibility)
 const LegacyFeedbackZ = z.object({
-  recommendation_id: z.string(),
+  recommendation_id: z.string().min(1),
   feedback_type: z.enum(["approved", "disapproved"]),
   feedback_text: z.string().optional(),
 });
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { status: 200, headers: corsHeaders });
+  }
+
+  if (req.method !== "POST") {
+    return new Response(JSON.stringify({ error: "Method not allowed." }), {
+      status: 405,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
   }
 
   try {
@@ -93,7 +91,6 @@ Deno.serve(async (req) => {
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Check authentication
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
       return new Response(
@@ -105,7 +102,7 @@ Deno.serve(async (req) => {
       );
     }
 
-    const token = authHeader.replace("Bearer ", "").trim();
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
     if (!token) {
       return new Response(
         JSON.stringify({ error: "Invalid authentication token." }),
@@ -116,7 +113,6 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Validate JWT
     const {
       data: { user },
       error: authError,
@@ -129,7 +125,6 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Check rate limit
     if (!checkRateLimit(user.id)) {
       return new Response(
         JSON.stringify({
@@ -142,29 +137,14 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Parse and validate request body
     const body = await req.json();
-
-    //: Try new telemetry schema first, fallback to legacy
-    console.log("Feedback request body:", JSON.stringify(body, null, 2));
     const telemetryResult = TelemetryFeedbackZ.safeParse(body);
     const legacyResult = LegacyFeedbackZ.safeParse(body);
-    console.log("Telemetry validation:", {
-      success: telemetryResult.success,
-      errors: telemetryResult.success ? null : telemetryResult.error.format(),
-    });
-    console.log("Legacy validation:", {
-      success: legacyResult.success,
-      errors: legacyResult.success ? null : legacyResult.error.format(),
-    });
 
     if (telemetryResult.success) {
-      // New telemetry format
       const telemetry = telemetryResult.data;
       const timestamp = telemetry.timestamp || new Date().toISOString();
-      const userId = telemetry.userId || user.id;
 
-      // Spam detection (Phase 5): Apply basic screening to free-text.
       if (detectSpam(telemetry.feedbackText || null)) {
         return new Response(
           JSON.stringify({ error: "Feedback rejected due to spam detection." }),
@@ -175,7 +155,6 @@ Deno.serve(async (req) => {
         );
       }
 
-      // Insert telemetry data
       const { data, error } = await supabase
         .from("recommendation_telemetry")
         .insert({
@@ -183,7 +162,7 @@ Deno.serve(async (req) => {
           suggestion_id: telemetry.suggestionId,
           accepted: telemetry.accepted,
           timestamp,
-          user_id: userId,
+          user_id: user.id,
           card_id: telemetry.cardId || null,
           rejection_reasons: telemetry.rejectionReasons || null,
           feedback_text: telemetry.feedbackText || null,
@@ -194,20 +173,7 @@ Deno.serve(async (req) => {
         .single();
 
       if (error) {
-        console.error("Error inserting telemetry:", {
-          error,
-          message: error.message,
-          details: error.details,
-          hint: error.hint,
-          code: error.code,
-          table: "recommendation_telemetry",
-          data: {
-            deck_fingerprint: telemetry.deckFingerprint,
-            suggestion_id: telemetry.suggestionId,
-            accepted: telemetry.accepted,
-            user_id: userId,
-          },
-        });
+        console.error("[recommendation-feedback] telemetry insert failed:", error);
         return new Response(
           JSON.stringify({
             error: "Failed to save telemetry.",
@@ -221,13 +187,6 @@ Deno.serve(async (req) => {
         );
       }
 
-      console.log("Telemetry recorded:", {
-        deckFingerprint: telemetry.deckFingerprint,
-        suggestionId: telemetry.suggestionId,
-        accepted: telemetry.accepted,
-        userId,
-      });
-
       return new Response(
         JSON.stringify({
           success: true,
@@ -239,12 +198,12 @@ Deno.serve(async (req) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         },
       );
-    } else if (legacyResult.success) {
-      // Legacy format (backward compatibility)
+    }
+
+    if (legacyResult.success) {
       const { recommendation_id, feedback_type, feedback_text } =
         legacyResult.data;
 
-      // Spam detection
       if (detectSpam(feedback_text ?? null)) {
         return new Response(
           JSON.stringify({ error: "Feedback rejected due to spam detection." }),
@@ -255,7 +214,6 @@ Deno.serve(async (req) => {
         );
       }
 
-      // Insert or update feedback (idempotent via ON CONFLICT)
       const { data, error } = await supabase
         .from("recommendation_feedback")
         .upsert(
@@ -266,15 +224,13 @@ Deno.serve(async (req) => {
             feedback_text: feedback_text || null,
             updated_at: new Date().toISOString(),
           },
-          {
-            onConflict: "recommendation_id,user_id",
-          },
+          { onConflict: "recommendation_id,user_id" },
         )
         .select()
         .single();
 
       if (error) {
-        console.error("Error inserting feedback:", error);
+        console.error("[recommendation-feedback] legacy upsert failed:", error);
         return new Response(
           JSON.stringify({ error: "Failed to save feedback." }),
           {
@@ -283,14 +239,6 @@ Deno.serve(async (req) => {
           },
         );
       }
-
-      // Log feedback submission
-      console.log("Feedback recorded:", {
-        recommendation_id,
-        user_id: user.id,
-        feedback_type,
-        has_text: !!feedback_text,
-      });
 
       return new Response(
         JSON.stringify({
@@ -303,24 +251,20 @@ Deno.serve(async (req) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         },
       );
-    } else {
-      // Invalid format
-      return new Response(
-        JSON.stringify({
-          error: "Invalid request format. Expected telemetry schema or legacy feedback schema.",
-          details: {
-            telemetry_errors: telemetryResult.error?.format(),
-            legacy_errors: legacyResult.error?.format(),
-          },
-        }),
-        {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        },
-      );
     }
+
+    return new Response(
+      JSON.stringify({
+        error:
+          "Invalid request format. Expected telemetry schema or legacy feedback schema.",
+      }),
+      {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      },
+    );
   } catch (error: unknown) {
-    console.error("Feedback endpoint error:", error);
+    console.error("[recommendation-feedback] error:", error);
     const errorMessage =
       error instanceof Error ? error.message : "Internal server error.";
     return new Response(JSON.stringify({ error: errorMessage }), {

@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { getDeckBuilderSuggestions } from "@/lib/api/deckBuilderAgent";
 import type { CardRecommendation, DeckAssessment } from "@/types/ai-agents";
 import type { DeckType } from "@/types/types";
-import { getDeckContext } from "@/lib/utils/deck-context";
+import { getDeckContext } from "@/lib/v1/utils/deck-context";
 
 const MILESTONE_CARD_COUNTS = [10, 20, 30, 40, 50];
 

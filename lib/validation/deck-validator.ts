@@ -81,15 +81,15 @@ export function validateDeckStructure(deck: unknown): ValidationResult {
 
   for (const card of allCards) {
     const cardObj = card as Record<string, unknown>;
-    
-    // Check for dangerous properties
-    if ("__proto__" in cardObj) {
+
+    // Own-property only — `in` matches prototype chain and false-positives every object
+    if (Object.prototype.hasOwnProperty.call(cardObj, "__proto__")) {
       errors.push("Deck contains dangerous __proto__ property");
     }
-    if ("constructor" in cardObj && typeof cardObj.constructor === "function") {
+    if (Object.prototype.hasOwnProperty.call(cardObj, "constructor")) {
       errors.push("Deck contains dangerous constructor property");
     }
-    if ("prototype" in cardObj) {
+    if (Object.prototype.hasOwnProperty.call(cardObj, "prototype")) {
       errors.push("Deck contains dangerous prototype property");
     }
 
@@ -183,6 +183,42 @@ export function validateCardCounts(deck: {
     valid: errors.length === 0,
     errors,
   };
+}
+
+/**
+ * Size / copy rules required by create-deck-share (legal shareable deck).
+ * Accepts archived cards (`id`) or API cards (`cardId`).
+ */
+export function isDeckLegalForShare(deck: {
+  mainDeck: Array<{ id?: number; cardId?: number }>;
+  extraDeck: Array<{ id?: number; cardId?: number }>;
+  sideDeck: Array<{ id?: number; cardId?: number }>;
+}): boolean {
+  const main = deck.mainDeck.length;
+  const extra = deck.extraDeck.length;
+  const side = deck.sideDeck.length;
+  const total = main + extra + side;
+
+  if (main < 40 || main > 60) return false;
+  if (extra > 15 || side > 15) return false;
+  if (total === 0 || total > 200) return false;
+
+  const counts = new Map<number, number>();
+  for (const card of [...deck.mainDeck, ...deck.extraDeck, ...deck.sideDeck]) {
+    const cardId = card.cardId ?? card.id;
+    if (
+      typeof cardId !== "number" ||
+      !Number.isSafeInteger(cardId) ||
+      cardId <= 0
+    ) {
+      return false;
+    }
+    const next = (counts.get(cardId) ?? 0) + 1;
+    if (next > 3) return false;
+    counts.set(cardId, next);
+  }
+
+  return true;
 }
 
 /**

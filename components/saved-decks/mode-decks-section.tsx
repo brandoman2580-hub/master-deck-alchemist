@@ -8,7 +8,7 @@ interface ModeDecksSectionProps {
   decks: DeckType[];
   mode: DeckMode;
   onLoad: (id: string) => void;
-  onCopy: (deck: DeckType, options?: { targetMode?: "TCG" | "Master Duel"; name?: string }) => void;
+  onCopy: (deck: DeckType, options?: { targetFormat?: "TCG" | "Master Duel"; name?: string }) => void;
   onDelete: (id: string) => void;
   onTogglePin: (id: string, isPinned: boolean) => void;
   loading?: boolean;
@@ -26,7 +26,7 @@ export function ModeDecksSection({
   formatDate,
 }: ModeDecksSectionProps) {
   const modeDecks = decks
-    .filter((deck) => deck.mode === mode)
+    .filter((deck) => deck.deckFormat === mode)
     .sort((a, b) => {
       if (!a.updated_at || !b.updated_at) return 0;
       return (

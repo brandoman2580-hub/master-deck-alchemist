@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { Providers } from "./providers";
 import { LoginModal } from "../components/ui/login-modal";
-import { FocusManager } from "./(lib)/FocusManager";
+import { FocusManager } from "@/components/mda/focus-manager";
 import { SkipLink } from "../components/skip-link";
 import { StructuredData } from "../components/seo/structured-data";
 import {
@@ -12,7 +12,29 @@ import {
   generateWebApplicationSchema,
 } from "../lib/seo/structured-data";
 
-const inter = Inter({ subsets: ["latin"] });
+/** App-wide typeface — Orbitron only (variable weight). */
+const orbitron = localFont({
+  src: "./fonts/Orbitron-VariableFont_wght.ttf",
+  variable: "--font-orbitron",
+  weight: "100 900",
+  display: "swap",
+});
+
+/** Help dialog body. Headings there stay Orbitron. */
+const geist = localFont({
+  src: "./fonts/Geist-VariableFont_wght.ttf",
+  variable: "--font-geist",
+  weight: "100 900",
+  display: "swap",
+});
+
+/** Readable body face for card effect text and dense copy. */
+const openSans = localFont({
+  src: "./fonts/OpenSans-VariableFont_wdth,wght.ttf",
+  variable: "--font-open-sans",
+  weight: "300 800",
+  display: "swap",
+});
 
 const siteUrl =
   process.env.NEXT_PUBLIC_SITE_URL || "https://masterdeckalchemist.com";
@@ -99,7 +121,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" suppressHydrationWarning>
       <body
         className={`
-          ${inter.className}
+          ${orbitron.variable}
+          ${geist.variable}
+          ${openSans.variable}
+          ${openSans.className}
           min-h-screen
           flex flex-col
           overflow-x-hidden

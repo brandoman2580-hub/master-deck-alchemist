@@ -1,15 +1,19 @@
 "use client";
 
-import { useUserStore } from "../../store/useUserStore";
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Button } from "./button";
 import { HelpCircle, LogOut } from "lucide-react";
-import { supabase } from "../../lib/supabaseClient";
+import { useUserStore } from "@/store/useUserStore";
+import { createClient } from "@/utils/supabase/client";
+import { HelpDialog } from "@/components/mda/help/help-dialog";
+import { cn } from "@/lib/utils";
+import { clearSignedInDeckState } from "@/lib/deck/clear-signed-in-deck-state";
+
+const supabase = createClient();
 
 function getInitials(
   user: { user_metadata?: { name?: string }; email?: string } | null,
-) {
+): string {
   if (!user) return "U";
   const name = user.user_metadata?.name as string | undefined;
   if (name) {
@@ -23,11 +27,19 @@ function getInitials(
   return "U";
 }
 
-export function UserMenu() {
+const menuItemClass =
+  "flex w-full items-center gap-2 px-3 py-2.5 text-left font-open-sans text-sm font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-cyan-400";
+
+/**
+ * Avatar menu — production v1 frosted dark dropdown (navbar chrome).
+ * Help opens the Option B dialog; Logout clears signed-in deck state.
+ */
+export function UserMenu(): ReactNode {
   const user = useUserStore((state) => state.user);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const [dropdownPosition, setDropdownPosition] = useState({
     top: 0,
     right: 0,
@@ -38,15 +50,14 @@ export function UserMenu() {
     setMounted(true);
   }, []);
 
-  // Calculate dropdown position when opening or scrolling
   useEffect(() => {
     if (!mounted) return;
 
-    const updatePosition = () => {
-      if (dropdownOpen && buttonRef.current) {
-        const rect = buttonRef.current.getBoundingClientRect();
+    const updatePosition = (): void => {
+      if (dropdownOpen && triggerRef.current) {
+        const rect = triggerRef.current.getBoundingClientRect();
         setDropdownPosition({
-          top: rect.bottom + 8, // mt-2 = 8px
+          top: rect.bottom + 8,
           right: window.innerWidth - rect.right,
         });
       }
@@ -64,32 +75,41 @@ export function UserMenu() {
     };
   }, [dropdownOpen, mounted]);
 
-  // Close dropdown on outside click
   useEffect(() => {
-    function handleClick(e: MouseEvent) {
+    function handleClick(e: MouseEvent): void {
+      const target = e.target as Node;
       if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(e.target as Node) &&
-        buttonRef.current &&
-        !buttonRef.current.contains(e.target as Node)
+        menuRef.current?.contains(target) ||
+        triggerRef.current?.contains(target)
       ) {
-        setDropdownOpen(false);
+        return;
       }
+      setDropdownOpen(false);
     }
-    if (dropdownOpen) {
-      // Use a small delay to avoid immediate closure
-      const timeoutId = setTimeout(() => {
-        document.addEventListener("mousedown", handleClick);
-      }, 0);
-      return () => {
-        clearTimeout(timeoutId);
-        document.removeEventListener("mousedown", handleClick);
-      };
+
+    function handleKeyDown(e: KeyboardEvent): void {
+      if (e.key !== "Escape") return;
+      setDropdownOpen(false);
+      triggerRef.current?.focus();
     }
+
+    if (!dropdownOpen) return;
+
+    const timeoutId = setTimeout(() => {
+      document.addEventListener("mousedown", handleClick);
+      document.addEventListener("keydown", handleKeyDown);
+    }, 0);
+
+    return () => {
+      clearTimeout(timeoutId);
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [dropdownOpen]);
 
-  const handleLogout = async () => {
+  const handleLogout = async (): Promise<void> => {
     await supabase.auth.signOut();
+    clearSignedInDeckState();
     setDropdownOpen(false);
     globalThis.location.reload();
   };
@@ -97,11 +117,18 @@ export function UserMenu() {
   if (!user) return null;
 
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div className="relative">
       <button
-        ref={buttonRef}
-        className="w-10 h-10 rounded-lg bg-white/10 text-white font-bold flex items-center justify-center hover:bg-white/15 border border-white/20 transition-colors"
+        ref={triggerRef}
+        type="button"
+        className={cn(
+          "flex h-10 w-10 items-center justify-center rounded-lg border border-white/20 bg-white/10 font-heading text-sm font-bold text-white transition-colors",
+          "hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400",
+          dropdownOpen && "bg-white/15",
+        )}
         aria-label="User menu"
+        aria-expanded={dropdownOpen}
+        aria-haspopup="menu"
         onClick={() => setDropdownOpen((v) => !v)}
       >
         {getInitials(user)}
@@ -110,34 +137,58 @@ export function UserMenu() {
         dropdownOpen &&
         createPortal(
           <div
-            ref={dropdownRef}
-            className="fixed w-48 z-[100]"
+            ref={menuRef}
+            data-mda-user-menu
+            role="menu"
+            aria-label="User menu"
+            className="pointer-events-auto fixed z-[1000] w-48"
             style={{
               top: `${dropdownPosition.top}px`,
               right: `${dropdownPosition.right}px`,
             }}
           >
-            <div className="rounded-xl bg-white/10 border border-white/20 backdrop-blur-xl shadow-lg py-2">
-              <Button
-                variant="ghost"
-                className="w-full justify-start text-white/80 hover:text-white hover:bg-white/10 cursor-not-allowed"
-                startIcon={<HelpCircle className="mr-2" />}
-                disabled
+            <div
+              className="rounded-xl border border-white/20 bg-white/10 py-2 shadow-lg backdrop-blur-xl"
+              style={{
+                WebkitBackdropFilter: "blur(12px) saturate(160%)",
+                backdropFilter: "blur(12px) saturate(160%)",
+              }}
+              data-mda-glass-popover
+              data-mda-glass-surface
+            >
+              {user.email ? (
+                <p className="truncate px-3 py-2 font-open-sans text-xs text-white/60">
+                  {user.email}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                role="menuitem"
+                className={menuItemClass}
+                onClick={() => {
+                  setDropdownOpen(false);
+                  setHelpOpen(true);
+                }}
               >
+                <HelpCircle className="h-4 w-4 shrink-0" aria-hidden />
                 Help
-              </Button>
-              <Button
-                variant="ghost"
-                className="w-full justify-start text-white/80 hover:text-white hover:bg-white/10"
-                startIcon={<LogOut className="mr-2" />}
-                onClick={handleLogout}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={menuItemClass}
+                onClick={() => {
+                  void handleLogout();
+                }}
               >
+                <LogOut className="h-4 w-4 shrink-0" aria-hidden />
                 Logout
-              </Button>
+              </button>
             </div>
           </div>,
           document.body,
         )}
+      <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} returnFocusRef={triggerRef} />
     </div>
   );
 }

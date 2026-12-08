@@ -30,14 +30,14 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { Edit, Trash2, Clock, Pin, Layers, Zap, Shield, Copy, ChevronDown } from "lucide-react";
-import { resolveCardImageUrl } from "../../lib/card-image-url";
+import { resolveCardImageUrl } from "@/lib/card/image-url";
 import { DeckType } from "../../types/types";
 import type { Card as CardType } from "../../types/card";
 
 interface DeckMediaCardProps {
   deck: DeckType;
   onLoad: (id: string) => void;
-  onCopy: (deck: DeckType, options?: { targetMode?: "TCG" | "Master Duel"; name?: string }) => void;
+  onCopy: (deck: DeckType, options?: { targetFormat?: "TCG" | "Master Duel"; name?: string }) => void;
   onDelete: (id: string) => void;
   onTogglePin: (id: string, isPinned: boolean) => void;
   loading?: boolean;
@@ -152,7 +152,7 @@ export function DeckMediaCard({
                 variant="secondary"
                 className="mt-1.5 text-xs font-medium bg-white/20 text-white border-white/30 backdrop-blur-sm font-display"
               >
-                {deck.mode}
+                {deck.deckFormat}
               </Badge>
             </div>
             <Button
@@ -186,7 +186,7 @@ export function DeckMediaCard({
                   {deck.extraDeck.length}
                 </span>
               </div>
-              {deck.mode === "TCG" && (
+              {deck.deckFormat === "TCG" && (
                 <div className="flex items-center gap-1.5 bg-white/10 backdrop-blur-md px-2.5 py-1.5 rounded-lg border border-white/20">
                   <Shield className="h-3.5 w-3.5 text-white/90" />
                   <span className="text-white font-bold text-sm font-display">
@@ -239,18 +239,18 @@ export function DeckMediaCard({
                     <Copy className="h-4 w-4 mr-2" />
                     Copy (same format)
                   </DropdownMenuItem>
-                  {deck.mode === "TCG" && (
+                  {deck.deckFormat === "TCG" && (
                     <DropdownMenuItem
-                      onClick={() => onCopy(deck, { targetMode: "Master Duel", name: `${deck.name} (Master Duel)` })}
+                      onClick={() => onCopy(deck, { targetFormat: "Master Duel", name: `${deck.name} (Master Duel)` })}
                       className="text-white focus:bg-white/10 focus:text-white cursor-pointer"
                     >
                       <Copy className="h-4 w-4 mr-2" />
                       Copy as Master Duel
                     </DropdownMenuItem>
                   )}
-                  {deck.mode === "Master Duel" && (
+                  {deck.deckFormat === "Master Duel" && (
                     <DropdownMenuItem
-                      onClick={() => onCopy(deck, { targetMode: "TCG", name: `${deck.name} (TCG)` })}
+                      onClick={() => onCopy(deck, { targetFormat: "TCG", name: `${deck.name} (TCG)` })}
                       className="text-white focus:bg-white/10 focus:text-white cursor-pointer"
                     >
                       <Copy className="h-4 w-4 mr-2" />

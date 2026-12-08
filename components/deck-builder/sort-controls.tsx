@@ -18,7 +18,7 @@ interface SortControlsProps {
   sortDirection: "asc" | "desc";
   onSortChange: (sort: string) => void;
   onSortDirectionChange: (direction: "asc" | "desc") => void;
-  deckMode: "TCG" | "Master Duel";
+  deckFormat: "TCG" | "Master Duel";
 }
 
 /**
@@ -30,7 +30,7 @@ export function SortControls({
   sortDirection,
   onSortChange,
   onSortDirectionChange,
-  deckMode,
+  deckFormat,
 }: SortControlsProps) {
   const handleDirectionToggle = () => {
     onSortDirectionChange(sortDirection === "asc" ? "desc" : "asc");
@@ -38,7 +38,7 @@ export function SortControls({
 
   // Filter out Master Duel-only options when in TCG mode
   const visibleOptions = SORT_OPTIONS.filter((opt) => {
-    if (opt.value === "md_rarity" && deckMode === "TCG") return false;
+    if (opt.value === "md_rarity" && deckFormat === "TCG") return false;
     return true;
   });
 

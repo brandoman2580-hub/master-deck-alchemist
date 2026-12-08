@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { motion } from "framer-motion";
-import { sortDeckCards } from "@/lib/utils/deckSort";
+import { sortDeckCards } from "@/lib/v1/utils/deckSort";
 import { DeckDropZone } from "@/components/ui/deck-drop-zone";
 import { Layers, Zap, Shield } from "lucide-react";
 import { Card } from "@/types/card";
@@ -21,7 +21,7 @@ import {
 import { getAllowedCopies } from "@/lib/helpers";
 import { Minus, Plus } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
-import { getRarityBadge } from "@/lib/utils/rarityBadges";
+import { getRarityBadge } from "@/lib/card/rarity";
 import { RarityBadge } from "@/components/ui/rarity-badge";
 import type { BanStatus, DeckMode } from "@/types/types";
 
@@ -34,7 +34,7 @@ export interface CardSectionProps {
   onAdd?: (card: Card, section: DeckSection) => void;
   count?: number;
   maxCount?: number;
-  deckMode?: DeckMode;
+  deckFormat?: DeckMode;
   mdRarityMap?: Map<number, string>;
   banlist?: Record<string, BanStatus>;
   /** Card pool lookup to enrich deck cards with prices for TCG previews */
@@ -68,7 +68,7 @@ function DeckCardCopy({
   onRemove,
   onAdd,
   canAddMore,
-  deckMode,
+  deckFormat,
   mdRarityOverride,
   banStatus = "Unlimited",
 }: {
@@ -80,7 +80,7 @@ function DeckCardCopy({
   onRemove: (deckInstanceId: string, section: DeckSection) => void;
   onAdd?: (card: Card, section: DeckSection) => void;
   canAddMore: boolean;
-  deckMode?: DeckMode;
+  deckFormat?: DeckMode;
   mdRarityOverride?: string;
   banStatus?: string;
 }) {
@@ -136,7 +136,7 @@ function DeckCardCopy({
         <CardPreview
           card={card}
           banStatus={banStatus}
-          deckMode={deckMode}
+          deckMode={deckFormat}
           mdRarityOverride={mdRarityOverride}
         >
           <div className="relative w-full h-full">
@@ -149,7 +149,7 @@ function DeckCardCopy({
               loading="lazy"
             />
             {/* Rarity Badge - Master Duel only; TCG focuses on price */}
-            {deckMode !== "TCG" &&
+            {deckFormat !== "TCG" &&
               (() => {
                 const rarity = mdRarityOverride ?? card.misc_info?.[0]?.md_rarity;
                 const rarityBadge = getRarityBadge(rarity, mdRarityOverride);
@@ -226,7 +226,7 @@ export function CardSection({
   onAdd,
   count = 0,
   maxCount = section === "mainDeck" ? 60 : 15,
-  deckMode,
+  deckFormat,
   mdRarityMap,
   banlist = {},
   cardLookup,
@@ -249,6 +249,7 @@ export function CardSection({
         <DeckDropZone id={section} isEmpty={cards.length === 0}>
           {cards.length === 0 ? (
             <motion.div
+              key="empty"
               className="flex flex-col items-center justify-center text-muted-50 py-16 h-full min-h-[400px] px-4"
               initial="hidden"
               animate="visible"
@@ -266,7 +267,8 @@ export function CardSection({
               </p>
             </motion.div>
           ) : (
-            <motion.div
+            <div
+              key="cards"
               className="grid grid-cols-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 gap-6 p-4 justify-items-center"
             >
               <AnimatePresence mode="popLayout">
@@ -290,14 +292,14 @@ export function CardSection({
                       onRemove={onRemove}
                       onAdd={onAdd}
                       canAddMore={canAddMore}
-                      deckMode={deckMode}
+                      deckFormat={deckFormat}
                       mdRarityOverride={mdRarityMap?.get(card.id)}
                       banStatus={banlist[card.name] || "Unlimited"}
                     />
                   );
                 })}
               </AnimatePresence>
-            </motion.div>
+            </div>
           )}
         </DeckDropZone>
       </div>

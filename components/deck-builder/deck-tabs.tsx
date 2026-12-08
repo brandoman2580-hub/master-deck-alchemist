@@ -22,7 +22,7 @@ interface DeckTabsProps {
     sideCount: number;
   };
   currentDeck: DeckType;
-  deckMode: DeckMode;
+  deckFormat: DeckMode;
   activeDragId: UniqueIdentifier | null;
   removingDeckCardIds: Set<string>;
   removeCardFromDeck: (
@@ -41,7 +41,7 @@ interface DeckTabsProps {
 export function DeckTabs({
   stats,
   currentDeck,
-  deckMode,
+  deckFormat,
   activeDragId,
   removingDeckCardIds,
   removeCardFromDeck,
@@ -65,10 +65,10 @@ export function DeckTabs({
 
   // Switch to valid tab if current tab becomes invalid when deck mode changes
   useEffect(() => {
-    if (deckMode === "Master Duel" && activeTab === "side") {
+    if (deckFormat === "Master Duel" && activeTab === "side") {
       setActiveTab("main");
     }
-  }, [deckMode, activeTab]);
+  }, [deckFormat, activeTab]);
 
   // Calculate tab slider position
   useLayoutEffect(() => {
@@ -87,7 +87,7 @@ export function DeckTabs({
         });
       }
     }
-  }, [activeTab, deckMode]);
+  }, [activeTab, deckFormat]);
 
   // Handler for removing individual card instances
   const handleRemove = useCallback(
@@ -188,7 +188,7 @@ export function DeckTabs({
                 {extraCount}/15
               </span>
             </motion.button>
-            {deckMode === "TCG" && (
+            {deckFormat === "TCG" && (
               <motion.button
                 ref={sideTabRef}
                 type="button"
@@ -230,7 +230,7 @@ export function DeckTabs({
               onAdd={addCardToDeck}
               count={stats.mainCount}
               maxCount={60}
-              deckMode={deckMode}
+              deckFormat={deckFormat}
               mdRarityMap={mdRarityMap}
               banlist={banlist}
               cardLookup={cardLookup}
@@ -256,7 +256,7 @@ export function DeckTabs({
               onAdd={addCardToDeck}
               count={stats.extraCount}
               maxCount={15}
-              deckMode={deckMode}
+              deckFormat={deckFormat}
               mdRarityMap={mdRarityMap}
               banlist={banlist}
               cardLookup={cardLookup}
@@ -282,7 +282,7 @@ export function DeckTabs({
               onAdd={addCardToDeck}
               count={stats.sideCount}
               maxCount={15}
-              deckMode={deckMode}
+              deckFormat={deckFormat}
               mdRarityMap={mdRarityMap}
               banlist={banlist}
               cardLookup={cardLookup}

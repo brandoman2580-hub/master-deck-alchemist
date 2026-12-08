@@ -76,7 +76,7 @@ export function DeckSearchAutocomplete({
     } else {
       try {
         await loadDeck(deck.id);
-        router.push("/deck-builder");
+        router.push("/workshop");
       } catch (error) {
         // Failed to load deck
       }
@@ -171,7 +171,7 @@ export function DeckSearchAutocomplete({
                       {deck.name}
                     </p>
                     <span className="text-xs px-2 py-0.5 rounded bg-white/10 border border-white/20 text-white whitespace-nowrap">
-                      {deck.mode}
+                      {deck.deckFormat}
                     </span>
                   </div>
                   {deck.updated_at && (

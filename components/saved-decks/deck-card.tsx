@@ -82,7 +82,7 @@ export function DeckCard({
               variant="secondary"
               className="text-xs font-medium pointer-events-none whitespace-nowrap font-display"
             >
-              {deck.mode}
+              {deck.deckFormat}
             </Badge>
           </div>
           <Button

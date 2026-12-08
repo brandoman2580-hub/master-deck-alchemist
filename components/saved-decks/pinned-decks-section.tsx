@@ -7,7 +7,7 @@ import { Card, CardContent } from "../ui/card";
 interface PinnedDecksSectionProps {
   decks: DeckType[];
   onLoad: (id: string) => void;
-  onCopy: (deck: DeckType, options?: { targetMode?: "TCG" | "Master Duel"; name?: string }) => void;
+  onCopy: (deck: DeckType, options?: { targetFormat?: "TCG" | "Master Duel"; name?: string }) => void;
   onDelete: (id: string) => void;
   onTogglePin: (id: string, isPinned: boolean) => void;
   loading?: boolean;

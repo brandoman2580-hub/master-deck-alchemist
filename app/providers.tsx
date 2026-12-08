@@ -1,44 +1,27 @@
 "use client";
 
-import { useEffect } from "react";
 import type { ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { ThemeProvider } from "next-themes";
 import { DeckProvider } from "../context/deck-context";
 import Navbar from "../components/navbar";
-import { useCardStore } from "../store/cardStore";
-import { getCardData } from "../lib/api";
 import { useSupabaseUserSync } from "../hooks/useSupabaseUserSync";
+import { AppQueryProvider } from "@/lib/query/client";
+
+/**
+ * Routes that own their own chrome (no production v1 Navbar).
+ * Canonical `/workshop` and `/deck-archives` use v1 Navbar chrome.
+ */
+function usesMdaShell(pathname: string): boolean {
+  return pathname.startsWith("/auth/reset-password");
+}
 
 export function Providers({ children }: { children: ReactNode }) {
-  const setCardList = useCardStore((state) => state.setCardList);
-  const setLoading = useCardStore((state) => state.setLoading);
-  const cardList = useCardStore((state) => state.cardList);
+  const pathname = usePathname() ?? "/";
+  const hideLegacyNavbar = usesMdaShell(pathname);
   useSupabaseUserSync();
 
-  useEffect(() => {
-    // Only fetch cards once, on client, if not already loaded
-    if (cardList.length > 0) {
-      return; // Cards already loaded
-    }
-
-    const fetchAllCards = async () => {
-      setLoading(true);
-      try {
-        const results = await getCardData({
-          name: "",
-          sort: "name",
-          sortDirection: "asc",
-        });
-        setCardList(results);
-      } catch (error) {
-        // Silently handle errors - cards will remain empty
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchAllCards();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Empty deps - only run once on mount
+  // Catalog hydrate lives in DeckProvider via useCardLibrary (Query + IDB).
 
   return (
     <ThemeProvider
@@ -47,20 +30,22 @@ export function Providers({ children }: { children: ReactNode }) {
       enableSystem
       disableTransitionOnChange
     >
-      <DeckProvider>
-        <div className="relative z-20 flex flex-col min-h-screen">
-          <Navbar />
-          <main
-            id="main-content"
-            className="flex-1"
-            tabIndex={-1}
-            aria-label="Main content"
-            role="main"
-          >
-            {children}
-          </main>
-        </div>
-      </DeckProvider>
+      <AppQueryProvider>
+        <DeckProvider>
+          <div className="relative z-20 flex min-h-screen flex-col">
+            {hideLegacyNavbar ? null : <Navbar />}
+            <main
+              id="main-content"
+              className="min-h-0 flex-1"
+              tabIndex={-1}
+              aria-label="Main content"
+              role="main"
+            >
+              {children}
+            </main>
+          </div>
+        </DeckProvider>
+      </AppQueryProvider>
     </ThemeProvider>
   );
 }

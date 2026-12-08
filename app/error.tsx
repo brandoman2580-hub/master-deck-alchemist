@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { AlertCircle } from "lucide-react";
 import Link from "next/link";
+import { captureLastClientError } from "@/lib/diagnostics";
 
 /**
  * Root error boundary for the application
@@ -18,6 +19,7 @@ export default function Error({
   reset: () => void;
 }) {
   useEffect(() => {
+    captureLastClientError(error);
     // Log error to error reporting service in production
     // In development, errors are already logged to console
     if (process.env.NODE_ENV === "production") {

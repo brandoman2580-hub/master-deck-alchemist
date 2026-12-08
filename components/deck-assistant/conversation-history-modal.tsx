@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Input } from "@/components/ui/input";
 import { getConversationHistory, updateConversationName } from "@/lib/api/deckAssistant";
+import { isValidUuid } from "@/lib/utils/uuid";
 
 interface Conversation {
   id: string;
@@ -44,30 +45,45 @@ export function ConversationHistoryModal({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!deckId || deckId === "temp" || deckId === "") {
+    if (!isValidUuid(deckId)) {
+      setConversations([]);
+      setError(null);
+      return;
+    }
+    if (isCollapsed) {
       return;
     }
 
+    let cancelled = false;
     const loadConversations = async () => {
       setLoading(true);
       setError(null);
       try {
         // Limit to 5 most recent conversations
         const history = await getConversationHistory(deckId, 5);
-        setConversations(history);
+        if (!cancelled) {
+          setConversations(history);
+        }
       } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to load conversation history",
-        );
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Failed to load conversation history",
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
     loadConversations();
-  }, [deckId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [deckId, isCollapsed]);
 
   const formatDate = (dateString: string) => {
     try {

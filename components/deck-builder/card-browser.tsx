@@ -26,7 +26,7 @@ import { DeckAssistant } from "@/components/deck-assistant/deck-assistant";
 
 interface CardBrowserProps {
   currentDeck: DeckType;
-  deckMode: DeckMode;
+  deckFormat: DeckMode;
   activeDragId: UniqueIdentifier | null;
   activeDragCard: Card | null;
   droppedCardIds: Set<number>;
@@ -37,7 +37,7 @@ interface CardBrowserProps {
 
 export function CardBrowser({
   currentDeck,
-  deckMode,
+  deckFormat,
   droppedCardIds,
   handleCardDoubleClick,
   addCardToDeck,
@@ -107,7 +107,7 @@ export function CardBrowser({
   useEffect(() => {
     const loadBanlist = async () => {
       try {
-        if (deckMode === "TCG") {
+        if (deckFormat === "TCG") {
           const tcgBanlist = await getTCGBanlist();
           setBanlist(tcgBanlist);
         } else {
@@ -122,7 +122,7 @@ export function CardBrowser({
     };
 
     loadBanlist();
-  }, [deckMode]);
+  }, [deckFormat]);
 
   // Debounced search query
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(searchQuery);
@@ -235,7 +235,7 @@ export function CardBrowser({
     () => filteredCards.map((c) => c.id),
     [filteredCards],
   );
-  const mdRarityMap = useMasterDuelRarity(filteredCardIds, deckMode);
+  const mdRarityMap = useMasterDuelRarity(filteredCardIds, deckFormat);
 
   // Get active filters count for badge
   const activeFiltersCount = useMemo(() => {
@@ -257,7 +257,7 @@ export function CardBrowser({
 
   return (
     <div className="relative grid grid-rows-[auto_1fr] h-full min-h-0 overflow-hidden" style={{ height: "100%" }}>
-      {/* Tabbed Interface: Card Browser + AI Assistant */}
+      {/* Tabbed Interface: Card Browser + Strategist */}
       <div className="grid grid-rows-[auto_1fr] h-full min-h-0 overflow-hidden" style={{ height: "100%" }}>
         {/* Custom Tab List with Slide Animation */}
         <div className="pb-2 flex-shrink-0">
@@ -308,13 +308,14 @@ export function CardBrowser({
                   : "text-white/60 hover:text-white/80"
               }`}
               aria-pressed={activeTab === "assistant"}
+              aria-label="Strategist"
               style={{
                 background: "transparent",
                 position: "relative",
               }}
             >
               <Bot className="h-4 w-4" />
-              AI Assistant
+              Strategist
             </motion.button>
           </div>
         </div>
@@ -492,7 +493,7 @@ export function CardBrowser({
                                     banStatus={banStatus}
                                     shouldHideAfterDrop={shouldHideAfterDrop}
                                     currentCount={currentCount}
-                                    deckMode={deckMode}
+                                    deckMode={deckFormat}
                                     mdRarityOverride={mdRarityMap?.get(card.id)}
                                     onStackClick={() => {
                                       if (remaining > 0) {
@@ -528,7 +529,7 @@ export function CardBrowser({
           style={{ height: "100%", display: activeTab === "assistant" ? "flex" : "none" }}
         >
           <div className="h-full min-h-0 overflow-hidden flex flex-col w-full">
-            <DeckAssistant currentDeck={currentDeck} deckMode={deckMode} />
+            <DeckAssistant currentDeck={currentDeck} deckFormat={deckFormat} />
           </div>
         </div>
       </div>

@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeAll } from "@jest/globals";
 import { createDeckShare, getDeckShare } from "@/lib/api/deckShare";
-import { DeckType } from "@/types/types";
+import type { DeckType } from "@/types/deck";
 
 // Mock environment
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
@@ -17,7 +17,8 @@ const hasRequiredEnv =
   Boolean(SUPABASE_URL) &&
   Boolean(SUPABASE_ANON_KEY) &&
   SUPABASE_URL !== "https://placeholder.supabase.co" &&
-  SUPABASE_ANON_KEY !== "placeholder";
+  SUPABASE_ANON_KEY !== "placeholder" &&
+  typeof fetch === "function";
 
 const describeIntegration = hasRequiredEnv ? describe : describe.skip;
 
@@ -42,7 +43,7 @@ const testDeck: DeckType = {
     },
   ],
   sideDeck: [],
-  mode: "Master Duel",
+  deckFormat: "Master Duel",
   isPinned: false,
 };
 
@@ -67,7 +68,7 @@ describeIntegration("Deck Sharing Integration", () => {
         mainDeck: testDeck.mainDeck,
         extraDeck: testDeck.extraDeck,
         sideDeck: testDeck.sideDeck,
-        mode: testDeck.mode,
+        mode: testDeck.deckFormat,
       },
       options: {
         expiresInDays: 30,
@@ -95,7 +96,7 @@ describeIntegration("Deck Sharing Integration", () => {
     expect(result.success).toBe(true);
     expect(result.deck).toBeDefined();
     expect(result.deck.name).toBe(testDeck.name);
-    expect(result.deck.mode).toBe(testDeck.mode);
+    expect(result.deck.mode).toBe(testDeck.deckFormat);
     expect(result.deck.mainDeck.length).toBe(testDeck.mainDeck.length);
     expect(result.deck.extraDeck.length).toBe(testDeck.extraDeck.length);
     expect(result.metadata).toBeDefined();

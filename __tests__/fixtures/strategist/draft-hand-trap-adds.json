@@ -1,0 +1,26 @@
+{
+  "id": "golden_hand_trap_adds_v1",
+  "status": "approved",
+  "notes": "Brandin-approved golden (2026-12-05 PT) — pool-grounded hand-trap adds only; CTA card named in prose",
+  "request": {
+    "deckHash": "cafebabe",
+    "intent": "Which hand traps should I consider adding from legal candidates?",
+    "hand": null
+  },
+  "candidatePool": [
+    { "cardId": "14558127", "name": "Ash Blossom & Joyous Spring" },
+    { "cardId": "10045474", "name": "Infinite Impermanence" },
+    { "cardId": "73642296", "name": "Ghost Belle & Haunted Mansion" }
+  ],
+  "response": {
+    "mode": "discover_synergy",
+    "answer": "From your legal candidates, Ash Blossom & Joyous Spring and Ghost Belle & Haunted Mansion cover the most common choke points. Infinite Impermanence is a strong third if you still need a trap-based negate.",
+    "redirectHint": null,
+    "recommendations": [
+      { "cardId": "14558127", "cardName": "Ash Blossom & Joyous Spring", "action": "add" },
+      { "cardId": "73642296", "cardName": "Ghost Belle & Haunted Mansion", "action": "add" }
+    ],
+    "mustContainAnswer": ["Ash Blossom", "Ghost Belle"],
+    "forbidRedirectHints": ["workshop_combos", "workshop_matchups"]
+  }
+}

@@ -20,9 +20,11 @@ const config = {
     },
     extend: {
       fontFamily: {
-        heading: ["var(--font-heading)", "system-ui", "sans-serif"],
-        display: ['"Orbitron"', "sans-serif"],
-        ui: ['"Inter"', "system-ui", "sans-serif"],
+        sans: ["var(--font-open-sans)", "system-ui", "-apple-system", "sans-serif"],
+        "open-sans": ["var(--font-open-sans)", "system-ui", "-apple-system", "sans-serif"],
+        heading: ["var(--font-orbitron)", '"Orbitron"', "system-ui", "sans-serif"],
+        display: ["var(--font-orbitron)", '"Orbitron"', "system-ui", "sans-serif"],
+        ui: ["var(--font-open-sans)", "system-ui", "sans-serif"],
       },
       colors: {
         border: "hsl(var(--border))",
