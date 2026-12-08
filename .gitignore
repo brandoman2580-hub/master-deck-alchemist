@@ -58,6 +58,7 @@ next-env.d.ts
 *.md
 !README.md
 !**/README.md
+!CHANGELOG.md
 !**/NOT_LIVE.md
 
 # Local agent skill installs (npx skills) — do not commit
