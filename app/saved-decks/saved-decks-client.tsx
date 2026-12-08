@@ -23,6 +23,10 @@ import {
   staggerItem,
 } from "@/lib/animations";
 
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
 export default function SavedDecks() {
   const [decks, setDecks] = useState<DeckType[]>([]);
   const [loading, setLoading] = useState(false);
@@ -88,8 +92,8 @@ export default function SavedDecks() {
         setDecks(decks);
         hasLoadedRef.current = true;
         lastUserIdRef.current = user.id;
-      } catch (err: any) {
-        setError(err.message || "Failed to load decks");
+      } catch (err: unknown) {
+        setError(errorMessage(err, "Failed to load decks"));
         hasLoadedRef.current = false;
       } finally {
         setLoading(false);
@@ -103,8 +107,8 @@ export default function SavedDecks() {
     try {
       await loadDeck(id);
       router.push("/workshop");
-    } catch (err: any) {
-      setError(err.message || "Failed to load deck");
+    } catch (err: unknown) {
+      setError(errorMessage(err, "Failed to load deck"));
     }
   };
 
@@ -113,8 +117,8 @@ export default function SavedDecks() {
     try {
       await deleteDeck(id, user.id);
       setDecks((prev) => prev.filter((d) => d.id !== id));
-    } catch (err: any) {
-      setError(err.message || "Failed to delete deck");
+    } catch (err: unknown) {
+      setError(errorMessage(err, "Failed to delete deck"));
     }
   };
 
@@ -135,8 +139,8 @@ export default function SavedDecks() {
       setDecks((prev) =>
         prev.map((deck) => (deck.id === id ? { ...deck, isPinned } : deck)),
       );
-    } catch (err: any) {
-      setError(err.message || "Failed to toggle pin");
+    } catch (err: unknown) {
+      setError(errorMessage(err, "Failed to toggle pin"));
     }
   };
 

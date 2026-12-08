@@ -22,7 +22,7 @@ import type { Card } from "@/types/card";
 import { openLoginModal } from "@/lib/helpers";
 import { Badge } from "@/components/ui/badge";
 import { ShareLinkDialog } from "@/components/ui/share-link-dialog";
-import { DeckCostDisplay } from "./deck-cost-display";
+import { DeckCostDisplay } from "@/components/mda/deck-cost-display";
 import { SortControls } from "./sort-controls";
 import { validateBanlistCompliance } from "@/lib/validation/deck-validator";
 

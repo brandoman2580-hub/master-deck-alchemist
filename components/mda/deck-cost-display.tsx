@@ -47,28 +47,28 @@ export function DeckCostDisplay({
           <span className="flex items-center gap-1">
             <span className="text-white/60">TCGPlayer</span>
             <span className="font-medium text-cyan-300">
-              {summary.tcg.tcgplayer?.formatted ?? "ΓÇö"}
+              {summary.tcg.tcgplayer?.formatted ?? "—"}
             </span>
           </span>
-          <span className="text-white/40">ΓÇó</span>
+          <span className="text-white/40">•</span>
           <span className="flex items-center gap-1">
             <span className="text-white/60">Cardmarket</span>
             <span className="font-medium text-cyan-300">
-              {summary.tcg.cardmarket?.formatted ?? "ΓÇö"}
+              {summary.tcg.cardmarket?.formatted ?? "—"}
             </span>
           </span>
-          <span className="text-white/40">ΓÇó</span>
+          <span className="text-white/40">•</span>
           <span className="flex items-center gap-1">
             <span className="text-white/60">Amazon</span>
             <span className="font-medium text-cyan-300">
-              {summary.tcg.amazon?.formatted ?? "ΓÇö"}
+              {summary.tcg.amazon?.formatted ?? "—"}
             </span>
           </span>
-          <span className="text-white/40">ΓÇó</span>
+          <span className="text-white/40">•</span>
           <span className="flex items-center gap-1">
             <span className="text-white/60">eBay</span>
             <span className="font-medium text-cyan-300">
-              {summary.tcg.ebay?.formatted ?? "ΓÇö"}
+              {summary.tcg.ebay?.formatted ?? "—"}
             </span>
           </span>
         </>
@@ -83,7 +83,7 @@ export function DeckCostDisplay({
               <span
                 key={rarity}
                 className="flex items-center gap-1.5"
-                title={`${rarity} ${data.count} card${data.count !== 1 ? "s" : ""} ├ù 30 CP`}
+                title={`${rarity} ${data.count} card${data.count !== 1 ? "s" : ""} × 30 CP`}
               >
                 <Gem className="h-3.5 w-3.5 text-cyan-400/90 flex-shrink-0" aria-hidden />
                 <RarityBadge result={rarityBadge} size="xs" />
