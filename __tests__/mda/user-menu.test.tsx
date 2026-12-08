@@ -51,13 +51,14 @@ describe("UserMenu", () => {
     mockSignOut.mockClear();
   });
 
-  it("opens a glass menu with magnetic items above page chrome", async () => {
+  it("opens a v1 frosted menu above page chrome with Help enabled", async () => {
     const user = userEvent.setup();
     render(<UserMenu />);
 
     const trigger = screen.getByRole("button", { name: "User menu" });
-    expect(trigger).toHaveAttribute("data-magnetic");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger.className).toMatch(/bg-white\/10/);
+    expect(trigger.className).toMatch(/border-white\/20/);
 
     await user.click(trigger);
 
@@ -67,15 +68,11 @@ describe("UserMenu", () => {
 
     const menu = document.querySelector("[data-mda-user-menu]");
     expect(menu).toBeInTheDocument();
-    // Below magnetic cursor (z≈10000) so the morph ring paints above the glass.
     expect(menu?.className).toMatch(/z-\[1000\]/);
-    expect(trigger.className).toContain("border-mda-cyan");
     expect(menu?.querySelector("[data-mda-glass-popover]")).toBeInTheDocument();
     expect(menu?.querySelector("[data-mda-glass-surface]")).toBeInTheDocument();
-
-    const logout = screen.getByRole("menuitem", { name: /logout/i });
-    expect(logout).toHaveAttribute("data-magnetic");
     expect(screen.getByRole("menuitem", { name: /help/i })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: /logout/i })).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
     expect(trigger).toHaveFocus();
