@@ -16,6 +16,11 @@ const nextConfig = {
     ];
   },
   images: {
+    // Free-tier safety: never bill Vercel Image Optimization for remote card
+    // art. Catalog thumbs are already small S3 JPEGs; optimizing them caused
+    // production 402 OPTIMIZED_IMAGE_REQUEST_PAYMENT_REQUIRED once quota hit.
+    // CardImage (+ share/archives previews) also set unoptimized explicitly.
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",
