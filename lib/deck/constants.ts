@@ -233,7 +233,6 @@ export const CARD_ARCHETYPE_FILTERS: { value: string; label: string }[] = [
   { value: "Battlewasp", label: "Battlewasp" },
   { value: "Battlin' Boxer", label: "Battlin' Boxer" },
   { value: "Battlin' Boxing", label: "Battlin' Boxing" },
-  { value: "BattlinΓÇÖ Boxer", label: "BattlinΓÇÖ Boxer" },
   { value: "Beetrooper", label: "Beetrooper" },
   { value: "Bestowed Dragon", label: "Bestowed Dragon" },
   { value: "Black Luster Soldier", label: "Black Luster Soldier" },

@@ -8,7 +8,7 @@ const createJestConfig = nextJest({ dir: "./" });
  * `next/jest` injects its own `transformIgnorePatterns` that ignore everything
  * under `node_modules` except `geist` and `.pnpm`. Jest skips a file when it
  * matches ANY pattern, so simply appending to that list can never re-include a
- * package — which is why importing `lenis` blew up with
+ * package — which is why importing ESM-only deps blew up with
  * "SyntaxError: Unexpected token 'export'".
  *
  * The patterns below are therefore applied *after* Next's config resolves, and
@@ -16,7 +16,6 @@ const createJestConfig = nextJest({ dir: "./" });
  */
 const ESM_ALLOWLIST = [
   "geist",
-  "lenis",
   "gsap",
   "react-markdown",
   "remark-gfm",

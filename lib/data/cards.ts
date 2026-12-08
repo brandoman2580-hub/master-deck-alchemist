@@ -185,7 +185,7 @@ export interface MasterDuelBanlistEntry {
   ban_status: string;
 }
 
-// 3. Banlist fetchG��Master Duel from Supabase master_duel_banlist table
+// 3. Banlist fetch — Master Duel from Supabase master_duel_banlist table
 export async function getMasterDuelBanlist(): Promise<
   Record<string, BanStatus>
 > {
@@ -293,7 +293,7 @@ export async function getMasterDuelRarityMap(
   }
 }
 
-// 4. Banlist fetchG��for TCG, fetch from cards table ban_tcg column
+// 4. Banlist fetch — for TCG, fetch from cards table ban_tcg column
 export async function getTCGBanlist(): Promise<Record<string, BanStatus>> {
   try {
     // Fetch all cards with TCG ban status (ban_tcg column)

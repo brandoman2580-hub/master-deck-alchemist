@@ -54,6 +54,8 @@ describe("HelpDialog Option B redesign", () => {
     const dialog = screen.getByRole("dialog", { name: "Help" });
     expect(dialog).toBeInTheDocument();
     expect(dialog.className).toMatch(/bg-white\/10/);
+    expect(dialog.className).toMatch(/backdrop-blur-xl/);
+    expect(dialog.className).toMatch(/border-white\/20/);
     expect(dialog.className).not.toContain("bg-[#14181f]");
     expect(await axe(container)).toHaveNoViolations();
 
