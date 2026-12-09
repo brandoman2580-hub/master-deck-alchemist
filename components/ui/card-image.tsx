@@ -92,7 +92,14 @@ function CardArtPlaceholder({
   );
 }
 
-/** next/image wrapper with shape-matched skeleton until load completes. */
+/**
+ * next/image wrapper with shape-matched skeleton until load completes.
+ *
+ * Always `unoptimized`: catalog art is already small S3 thumbs. Routing them
+ * through `/_next/image` bills Vercel Image Optimization and returns
+ * `OPTIMIZED_IMAGE_REQUEST_PAYMENT_REQUIRED` (HTTP 402) once free quota is
+ * exhausted — which blanks Workshop / Archives / Tester card art.
+ */
 export function CardImage({
   card,
   preferSmall = true,
@@ -175,6 +182,7 @@ export function CardImage({
       height={fill ? undefined : height}
       src={src}
       alt={resolvedAlt}
+      unoptimized
       className={cn(
         "transition-opacity duration-200",
         showSkeleton ? "opacity-0" : "opacity-100",

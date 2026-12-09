@@ -16,6 +16,7 @@ jest.mock("next/image", () => ({
   default: (props: {
     src: string;
     alt: string;
+    unoptimized?: boolean;
     onLoad?: (event: unknown) => void;
   }) => (
     // eslint-disable-next-line @next/next/no-img-element
@@ -30,6 +31,7 @@ jest.mock("next/image", () => ({
       src={props.src}
       alt={props.alt}
       data-testid="next-image"
+      data-unoptimized={props.unoptimized ? "true" : "false"}
       onLoad={props.onLoad}
     />
   ),
@@ -100,6 +102,8 @@ describe("CardImage", () => {
       "https://mda-card-images-prod.s3.us-east-1.amazonaws.com/cards_small/84477320.jpg",
     );
     expect(img).toHaveAttribute("alt", "Dracotail Phryxul");
+    // Bypass Vercel Image Optimization billing (402 on free-tier quota).
+    expect(img).toHaveAttribute("data-unoptimized", "true");
   });
 
   it("clears the skeleton on load and skips it when the same URL mounts again", () => {
